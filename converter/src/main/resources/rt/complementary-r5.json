@@ -124,7 +124,7 @@
       "requires": ["composite"],
       "options": {"sunRays": "2", "halfBelow": "0.7", "halfRate": "4", "halfTile": "4"},
       "helpers": "rt/complementary/reflections.glsl",
-      "uniforms": {"frameCounter": "int"},
+      "uniforms": {"frameCounter": "int", "gbufferModelViewInverse": "mat4"},
       "needs": [],
       "frees": ["bufferObject.0", "image.wsr_img", "image.wsr_lod_img"],
       "lifts": {
@@ -141,6 +141,8 @@
          "body": "rt/complementary/refl_half_pick.glsl", "programs": ["composite"], "optional": true},
         {"function": "void main()", "find": "reflectOutput.rgb = mix(prevRef.rgb,", "statements": 2,
          "body": "rt/complementary/refl_half_blend.glsl", "programs": ["composite"], "optional": true},
+        {"function": "void main()", "after": "float skyLightFactor = GetSkyLightFactor(lmCoordM, shadowMult);",
+         "body": "rt/complementary/refl_sky.glsl", "programs": ["gbuffers_water"], "optional": true},
         {"function": "void UpdateSceneVoxelMap(int,vec3,vec3)", "body": "rt/complementary/refl_novoxels.glsl", "programs": ["shadow"], "bare": true}
       ]
     },

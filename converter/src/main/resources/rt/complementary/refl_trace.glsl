@@ -10,7 +10,7 @@ for (int emrI = 0; emrI < 4; emrI++) {
 	// texture bounds placed so the pack's own UV formula (bounds + 2 * rad * getLocalTexCoord) lands on the exact hit UV
 	vec2 emrAtlas = vec2(textureSize(emrRtAtlas, 0));
 	vec2 emrRad = emrRtHitRad * vec2(1.0, emrAtlas.x / emrAtlas.y);
-	emrRtFace.textureBounds = vec3(emrRtHitUv - 2.0 * emrRad * getLocalTexCoord(fract(intersection + cameraPositionBestFract), emrN), emrRtHitRad);
+	emrRtFaceBounds = vec3(emrRtHitUv - 2.0 * emrRad * getLocalTexCoord(fract(intersection + cameraPositionBestFract), emrN), emrRtHitRad);
 	emrRtHitRays = emrRt_reflections_sunRays; // RTX sun rays at the hit (0 = the terrain's count); TAA and the pack's reflection history average them
 	vec4 reflection = getShadedReflection(ivec3(playerToSceneVoxel(intersection - 0.01 * emrN)), playerPos, intersection, rayDir, emrN,
 			emrId > 10u ? emrId : 1u, dither);

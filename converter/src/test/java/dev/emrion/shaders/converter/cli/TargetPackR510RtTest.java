@@ -91,6 +91,8 @@ class TargetPackR510RtTest {
 				r.manifest().rt().effects().toString());
 		String c1 = Files.readString(r.outputDir().resolve("src/world0/composite1.fsh.glsl"));
 		assertTrue(c1.contains("emrRtShaftVisibility(scenePos)") && c1.contains("emrRt_shafts_strength"), "shaft patches in r5.10's GetVolumetricLight");
+		// glass seen through glass: the sky the lower layer bakes in is gated by its own reflected ray, not the lightmap alone
+		assertTrue(Files.readString(r.outputDir().resolve("src/world0/gbuffers_water.fsh.glsl")).contains("skyLightFactor *= emrRtReflSkyVisible("), "sky gate in gbuffers_water");
 		String fsh = Files.readString(r.outputDir().resolve("src/world0/gbuffers_terrain.fsh.glsl"));
 		// r5.10 tests only alpha > 0.00001 itself: the prepass applies the draw's own ref (carried above 2) before it returns
 		assertTrue(fsh.contains("if (emr_draw.emr_alphaTestRef > 1.5) { if (!(color.a > emr_draw.emr_alphaTestRef - 2.0)) discard;"), "r5.10 prepass");
