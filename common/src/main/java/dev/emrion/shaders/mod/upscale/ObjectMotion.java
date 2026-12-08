@@ -101,6 +101,34 @@ public final class ObjectMotion {
 		return owner + (ordinal++) * 0x632BE59BD9B4E019L;
 	}
 
+	// particles: per quad its four corners (relative to this frame's camera) and its own world motion since the last frame
+	private static final int PART_FLOATS = 15, MAX_PARTICLES = 1 << 16;
+	private static float[] part = new float[PART_FLOATS * 1024];
+	private static int particles;
+	/** Frames built so far: a particle's last extract counts only when it was the frame just before. */
+	public static int frame;
+	private static final org.joml.Vector3f corner = new org.joml.Vector3f();
+
+	/**
+	 * A billboard particle is extracted (SingleQuadParticle): x, y, z its centre relative to the camera, q and size its quad as
+	 * QuadParticleRenderState builds it, (dx, dy, dz) how far it moved in the world since last frame's extract. Without this a
+	 * particle only had the camera motion at its depth: frame generation tore rising bubbles, drifting smoke and falling drops.
+	 */
+	public static void particle(float x, float y, float z, org.joml.Quaternionfc q, float size, float dx, float dy, float dz) {
+		if (particles >= MAX_PARTICLES) return;
+		if (part.length < (particles + 1) * PART_FLOATS) part = Arrays.copyOf(part, part.length * 2);
+		int o = particles++ * PART_FLOATS;
+		for (int k = 0; k < 4; k++) { // the corners in QuadParticleRenderState.renderRotatedQuad's order
+			corner.set(k < 2 ? 1 : -1, k == 0 || k == 3 ? -1 : 1, 0).rotate(q).mul(size).add(x, y, z);
+			part[o + k * 3] = corner.x;
+			part[o + k * 3 + 1] = corner.y;
+			part[o + k * 3 + 2] = corner.z;
+		}
+		part[o + 12] = dx;
+		part[o + 13] = dy;
+		part[o + 14] = dz;
+	}
+
 	/** Around the world (reset = true) and hand feature frames. */
 	public static void begin(boolean world) {
 		if (!enabled()) return;
@@ -223,6 +251,25 @@ public final class ObjectMotion {
 				}
 			}
 		}
+		if (havePrev && !reset) {
+			for (int i = 0; i < particles; i++) {
+				int o = i * PART_FLOATS;
+				float mx = part[o + 12], my = part[o + 13], mz = part[o + 14];
+				if (Math.abs(mx) <= STILL && Math.abs(my) <= STILL && Math.abs(mz) <= STILL) continue; // the camera motion is right
+				if (world.length < (nw + 6) * 8) world = Arrays.copyOf(world, world.length * 2);
+				for (int k : QUAD) {
+					int ci = o + k * 3;
+					viewProj.transform(c.set(part[ci], part[ci + 1], part[ci + 2], 1f));
+					// relative to the previous camera, where the particle was: + camera motion - its own motion
+					prevViewProj.transform(p.set(part[ci] + dx - mx, part[ci + 1] + dy - my, part[ci + 2] + dz - mz, 1f));
+					int d = nw++ * 8;
+					world[d] = c.x; world[d + 1] = c.y; world[d + 2] = c.z; world[d + 3] = c.w;
+					world[d + 4] = p.x; world[d + 5] = p.y; world[d + 6] = p.z; world[d + 7] = p.w;
+				}
+			}
+		}
+		particles = 0;
+		frame++;
 		if (world.length < (nw + nh) * 8) world = Arrays.copyOf(world, (nw + nh) * 8);
 		System.arraycopy(handOut, 0, world, nw * 8, nh * 8);
 		out = world;

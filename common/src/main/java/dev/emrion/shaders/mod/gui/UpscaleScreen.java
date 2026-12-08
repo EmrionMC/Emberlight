@@ -20,6 +20,10 @@ public final class UpscaleScreen extends EmberScreen {
 	private Preset preset = UpscaleConfig.preset;
 	private int sharpness = Math.round(UpscaleConfig.sharpness * 10);
 	private boolean rr = UpscaleConfig.rayReconstruction;
+	private String model = UpscaleConfig.dlssModel;
+	/** DLSS Super Resolution models (upscale.dlssModel) in the order the tile cycles them, and their names. */
+	private static final List<String> MODELS = List.of("auto", "l", "m", "k");
+	private static final List<String> MODEL_NAMES = List.of("Auto", "Stable (L)", "Soft (M)", "Sharp (K)");
 	private boolean hdr = dev.emrion.shaders.mod.hdr.Hdr.enabled;
 	private int peak = dev.emrion.shaders.mod.hdr.Hdr.peakNits, paperWhite = dev.emrion.shaders.mod.hdr.Hdr.paperWhiteNits;
 	private static final int[] PEAKS = {400, 600, 800, 1000, 1500, 2000, 4000}, PAPER_WHITES = {80, 100, 150, 200, 250, 300, 400};
@@ -85,6 +89,21 @@ public final class UpscaleScreen extends EmberScreen {
 			rebuild();
 		}).value(sharpness * 10 + "%").active(mode != Mode.OFF).hint((mode == Mode.DLSS || mode == Mode.XESS) && fallback == null ? Component.literal("Not used by " + mode.shortLabel) : null)
 				.tooltip("FSR's RCAS sharpening (0 = off). DLSS and XeSS ignore it."));
+		int mi = MODELS.indexOf(model); // -1: a letter set in the config file, kept until the tile is used
+		String auto = String.valueOf((char) ('a' + UpscaleConfig.autoPreset() - 1));
+		// a failed creation (Dlss.unavailable) stays selectable: Done retries it, possibly with another model
+		String modelWhy = mode != Mode.DLSS || Dlss.unsupported() != null ? "Only with NVIDIA DLSS" : rr && rrWhy == null ? "Not used by Ray Reconstruction" : null;
+		row(tile("DLSS model", (d, s) -> {
+			model = MODELS.get(Math.floorMod(mi + d, MODELS.size()));
+			rebuild();
+		}).value(mi < 0 ? (model.matches("[a-z]") ? "Preset " + model.toUpperCase(java.util.Locale.ROOT) : "NVIDIA default") : mi > 0 ? MODEL_NAMES.get(mi)
+				: "Auto · " + (MODELS.contains(auto) ? MODEL_NAMES.get(MODELS.indexOf(auto)) : "NVIDIA default"))
+				.active(modelWhy == null).hint(modelWhy != null ? Component.literal(modelWhy).withColor(FAINT) : null).tooltip(
+				"Which DLSS Super Resolution model upscales.\n"
+						+ "Auto (recommended): Stable (L) on RTX 40/50, NVIDIA's default on other cards.\n"
+						+ "Stable (L): steady picture; in our tests no trails in fast motion and no grain in haze. A little slower.\n"
+						+ "Soft (M): hardly any trails, a bit softer; haze and light shafts can pulse.\n"
+						+ "Sharp (K): NVIDIA's usual default and the fastest, but trails in fast motion and grain in haze."));
 		String hdrWhy = dev.emrion.shaders.mod.hdr.Hdr.unsupported();
 		section("HDR");
 		row(tile("HDR output", (d, s) -> {
@@ -140,8 +159,9 @@ public final class UpscaleScreen extends EmberScreen {
 			PackManager.applyHdr();
 		}
 		if (mode != UpscaleConfig.mode || preset != UpscaleConfig.preset || sharpness != Math.round(UpscaleConfig.sharpness * 10)
-				|| rr != UpscaleConfig.rayReconstruction) {
+				|| rr != UpscaleConfig.rayReconstruction || !model.equals(UpscaleConfig.dlssModel)) {
 			UpscaleConfig.rayReconstruction = rr;
+			UpscaleConfig.dlssModel = model;
 			UpscaleConfig.mode = mode;
 			UpscaleConfig.preset = preset;
 			UpscaleConfig.sharpness = sharpness / 10f;

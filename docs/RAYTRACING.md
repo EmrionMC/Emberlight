@@ -613,8 +613,10 @@ refraction" / "RT caustics" on the Emberlight RT page).
   Motion vectors (`upscale_motion.comp`): with RT refraction active, a water pixel (composition mask 0.75) moves like the
   sagittal virtual image of what it shows, on the view ray at path-in-water x eta past the surface (eta = sin r / sin i:
   1/1.333 from above, 1.333 from below), the path from the depth behind over a flat floor; glass (0.45) at the depth behind,
-  but with its surface when glass is not refracted (`refraction:glass=0`, always with the RTX style: the pack blends the
-  glass over the straight background, and the glass's frame doubled while strafing). Total internal reflection keeps the
+  also when glass is not refracted (`refraction:glass=0`, always with the RTX style: the pack blends the glass over the
+  straight background). For a while unrefracted glass moved with its surface (its frame doubled while strafing), but then
+  everything seen through a near pane moved like the pane: frame generation smeared it into copies of blocks while walking
+  along a glass wall, worst towards the screen edges. Total internal reflection keeps the
   surface's motion; under water it is tested against the face normal from the depth gradient (it was world up, so a
   waterfall's side seen from inside moved with its surface while it showed the wall behind it: the wall smeared into
   streaks under DLSS while moving). Rotation is depth independent; this only matters while moving.

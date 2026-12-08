@@ -7,11 +7,12 @@ layout(set = 0, binding = 1, rg16f) uniform writeonly image2D motion;
 layout(set = 0, binding = 2) uniform sampler2D behindTex; // depth behind translucents (depthtex1)
 layout(set = 0, binding = 3) uniform sampler2D compositionTex; // upscaler composition mask (r: 0.75 water, 0.45 other translucents)
 layout(set = 0, binding = 5) uniform sampler2D distanceTex; // the pack's el_motionDistance or Complementary's cloud distance (0: use the depth)
+layout(set = 0, binding = 6, r32f) uniform writeonly image2D motionDepth; // the depth used below, for frame generation
 layout(std140, set = 0, binding = 4) uniform Reprojection { // a UBO: 160 bytes is over the 128 bytes of push constants Vulkan guarantees
 	mat4 toPrev;    // current NDC -> previous clip (unjittered), including the camera translation
 	mat4 toPrevSky; // the same without the translation, for the sky (depth 1 = at infinity)
 	vec4 proj;      // projection m00, m11, m22, m32
-	vec4 surface;   // xy: this frame's projection jitter in NDC; z: 1 = distanceTex is the pack's; w: refraction eta at water (1/1.333 from above), 0 = RT refraction off, < 0 = glass not refracted
+	vec4 surface;   // xy: this frame's projection jitter in NDC; z: 1 = distanceTex is the pack's; w: refraction eta at water (1/1.333 from above), 0 = RT refraction off
 } pc;
 
 float viewZ(float depth) { return -pc.proj.w / (depth * 2.0 - 1.0 + pc.proj.z); }
@@ -28,8 +29,10 @@ void main() {
 	float depth = texelFetch(depthTex, p, 0).r;
 	vec2 uv = (vec2(p) + 0.5) / vec2(size);
 	// With RT refraction a pixel through water or glass shows the traced hit behind it, which moves like its virtual image:
-	// glass (a slab) at the depth behind; water on the view ray at path-in-water * eta past the surface (refraction.glsl traces
-	// the apparent-depth image: the world behind scaled by eta along the surface normal; eta 1/1.333 from above, 1.333 below).
+	// glass at the depth behind, refracted (a slab) or not (refraction:glass=0, the RTX style: the pack blends it over the straight
+	// background; with the surface's motion, frame generation smeared the scene behind a near pane into copies of its blocks);
+	// water on the view ray at path-in-water * eta past the surface (refraction.glsl traces the apparent-depth image: the world
+	// behind scaled by eta along the surface normal; eta 1/1.333 from above, 1.333 below).
 	float behind = texelFetch(behindTex, p, 0).r;
 	// A mirror shows its reflected image, which sits behind it at the reflection's path length along the view ray: that is
 	// what moves (with the mirror's own motion DLSS smeared the image while walking, FSR rejected the history). The pack
@@ -39,7 +42,7 @@ void main() {
 	else if (pc.surface.w != 0.0 && depth >= 0.56 && behind > depth && behind < 1.0) {
 		float c = texelFetch(compositionTex, p, 0).r;
 		if (c > 0.6) {
-			float eta = abs(pc.surface.w), k = 1.0;
+			float eta = pc.surface.w, k = 1.0;
 			if (eta > 1.0) { // under water: total internal reflection at the face's real normal (waterfalls are vertical), from the depth
 				vec3 o = viewAt(p), l = viewAt(p - ivec2(1, 0)), r = viewAt(p + ivec2(1, 0)), b = viewAt(p - ivec2(0, 1)), t = viewAt(p + ivec2(0, 1));
 				// the flatter side: one side may step onto another surface
@@ -51,8 +54,9 @@ void main() {
 				float z0 = viewZ(depth);
 				depth = depthOf(z0 + (viewZ(behind) - z0) * eta);
 			}
-		} else if (c > 0.4 && pc.surface.w > 0.0) depth = behind; // refraction:glass=0: the pack's unbent glass moves with its surface
+		} else if (c > 0.4) depth = behind;
 	}
+	imageStore(motionDepth, p, vec4(depth));
 	bool sky = depth >= 1.0; // after the distance: Complementary's clouds (a sky pixel with a distance) move with the translation
 	vec2 mv = vec2(0.0);
 	if (depth >= 0.56) { // below: Iris's hand depth range, it moves with the camera

@@ -4,6 +4,8 @@
 
 - Sodium **0.9.4-beta.2** exactly (required, was 0.9.3). It fixes missing terrain with spherical render distance when
   moving very fast.
+- DLSS on RTX 40/50 cards now uses preset L instead of M. With M the haze of Complementary's light shafts pulsed brighter and
+  darker every few frames; L keeps it steady, has no grain and still does not smear in fast flight (about 2% lower FPS than M).
 
 ## 0.1.0-alpha.2
 

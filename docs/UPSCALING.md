@@ -67,11 +67,18 @@ per-draw previous transform to hand to a shader. We match vertices by identity i
   gbuffers. No depth attachment: the fragment shader compares its depth with `depthtex0` (within 2 % of the distance, so the
   pack's own TAA jitter with frame generation alone still matches) and discards hidden or alpha-cut pixels; hand quads do the
   same against the hand depth (NDC z × 1/8), so the held item's hidden back and side faces do not overwrite its front.
+* **Through glass.** With RT refraction (the composition mask says glass, 0.45) a fragment that matches `depthtex1` instead
+  also counts: the camera pass moves those pixels with what lies behind the pane, so a fish or a bubble in an aquarium keeps
+  its own motion. Not through water, which shows its refracted image elsewhere on screen.
+* **Particles.** Every billboard particle (`SingleQuadParticle`: bubbles, smoke, flames, splashes, dust, portal...) is handed
+  over at extract (`ParticleMotionMixin`) with its quad and how far it moved in the world since the last frame's extract;
+  particles that did not move are dropped like still quads. Without this they only had the camera motion at their depth, and
+  frame generation tore rising bubbles and drifting smoke into doubled sprites.
 * Off is untouched: nothing is captured, keyed or drawn unless an upscaler or frame generation runs (`ObjectMotion.enabled`),
   and the converter output does not change (the masks below ride on the existing `upscale` effect).
 
 Not covered: vertex-waved foliage and water (the pack moves them in its vertex shader; they get mask values instead),
-particles and rain (mask), falling blocks and pistons (block format), and anything drawn outside the feature renderers.
+rain and snow (mask), falling blocks and pistons (block format), and anything drawn outside the feature renderers.
 
 ### 2.2 Masks
 

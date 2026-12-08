@@ -37,9 +37,10 @@ public final class UpscaleConfig {
 	public static volatile float sharpness = 0.5f;
 	/** DLSS Ray Reconstruction instead of DLSS Super Resolution (docs/UPSCALING.md §11); only with DLSS and RT on. */
 	public static volatile boolean rayReconstruction;
-	/** DLSS SR render preset: "auto" or a letter (K, L, M, ...). Auto = M on RTX 40/50 (FP8): in fast flight it trailed far less
-	 * than NGX's default K (block edges smearing onto sky and clouds), for about 0.2 ms on a 4070 Ti; NGX's default elsewhere,
-	 * where M costs more. */
+	/** DLSS SR render preset: "auto" or a letter (K, L, M, ...). Auto = L on RTX 40/50 (FP8): like M it does not trail in fast
+	 * flight as NGX's default K does (block edges smearing onto sky and clouds), K also keeps the noise of Complementary's
+	 * light shafts as grain, and M lets their haze pulse every 4 frames (3-4x the frame-to-frame change of L); about 0.6 ms
+	 * more than M on a 4070 Ti. NGX's default elsewhere, where these cost more. */
 	public static volatile String dlssModel = "auto";
 
 	public static void load(Properties p) {
@@ -66,9 +67,13 @@ public final class UpscaleConfig {
 	public static int dlssPreset() {
 		String m = dlssModel;
 		if (m.length() == 1 && m.charAt(0) >= 'a' && m.charAt(0) <= 'z') return m.charAt(0) - 'a' + 1;
-		if (!m.equals("auto")) return 0;
+		return m.equals("auto") ? autoPreset() : 0;
+	}
+
+	/** What "auto" picks on this GPU (12 = L), 0 = NGX's default. */
+	public static int autoPreset() {
 		String gpu = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().name();
-		return gpu.matches("(?i).*\\bRTX (PRO )?[45]0\\d\\d\\b.*|.*\\bRTX PRO \\d+ Blackwell\\b.*|.*\\bRTX \\d+ Ada\\b.*") ? 'm' - 'a' + 1 : 0;
+		return gpu.matches("(?i).*\\bRTX (PRO )?[45]0\\d\\d\\b.*|.*\\bRTX PRO \\d+ Blackwell\\b.*|.*\\bRTX \\d+ Ada\\b.*") ? 'l' - 'a' + 1 : 0;
 	}
 
 	/** The mode that really runs: DLSS or XeSS falls back to FSR (same render size and conversion, so no reload). */

@@ -140,7 +140,11 @@ public final class FrameGen {
 			clipToPrev.set(mv.clipToPrevClip());
 			boolean reset = resetNext || mv.reset;
 			resetNext = false;
-			var in = new Generator.Inputs(renderW, renderH, genDW, genDH, depthImage, depthView, depthFormat, mv.image.image, mv.image.view,
+			// with the upscaler's motion (it knows the composition mask) the depth it moved each pixel with: behind glass, the scene
+			// there, not the pane, so the generator can tell a bubble in an aquarium from the water behind it
+			boolean md = mv == upscalerMotion;
+			var in = new Generator.Inputs(renderW, renderH, genDW, genDH, md ? mv.motionDepth.image : depthImage, md ? mv.motionDepth.view : depthView,
+					md ? mv.motionDepth.format : depthFormat, mv.image.image, mv.image.view,
 					jitterX, jitterY, projection, clipToPrev, mv.deltaMs, reset);
 			generator.dispatch(cb, in, hudless, backbufferImage, backbufferView, out);
 			Profiler.mark(cb, "frame generation");

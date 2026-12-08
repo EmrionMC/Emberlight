@@ -108,6 +108,11 @@ public final class Dlss {
 		return r != null ? r : createFailure;
 	}
 
+	/** Why DLSS cannot run at all (files, platform, GPU), or null; unlike {@link #unavailable} not a failed creation that a settings change retries. */
+	public static String unsupported() {
+		return reason;
+	}
+
 	/** DLSS feature creation failed: mode DLSS runs FSR until the next settings change (never retried per frame). */
 	static void failCreate(String why) {
 		createFailure = why;

@@ -46,6 +46,11 @@ public class GameRendererMixin {
 		Profiler.frameStart();
 	}
 
+	@Inject(method = "extract", at = @At("HEAD"))
+	private void emrion$extractStart(CallbackInfo ci) {
+		dev.emrion.shaders.mod.framegen.HudlessVignette.frameStart();
+	}
+
 	@Inject(method = "render", at = @At("TAIL"))
 	private void emrion$frameEnd(CallbackInfo ci) {
 		if (!EmrionShadersClient.active()) {
@@ -61,6 +66,7 @@ public class GameRendererMixin {
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
 	private void emrion$hudless(CallbackInfo ci) {
 		dev.emrion.shaders.mod.photo.PhotoMode.beforeGui(((GameRenderer) (Object) this).mainRenderTarget());
+		dev.emrion.shaders.mod.framegen.HudlessVignette.draw(((GameRenderer) (Object) this).mainRenderTarget());
 		boolean fg = dev.emrion.shaders.mod.framegen.FrameGen.wantsHudless();
 		if (!fg && !dev.emrion.shaders.mod.hdr.Hdr.active()) return;
 		var main = ((GameRenderer) (Object) this).mainRenderTarget();

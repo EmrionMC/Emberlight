@@ -743,13 +743,15 @@ public final class AutoTest {
 				}
 				return swapsBefore == -2 || PackManager.swaps != swapsBefore || PackManager.selected() == null;
 			}
-			case "upscale" -> { // "upscale off|fsr|dlss|xess[:preset[:rr]]": the Upscaling page's Done (rr: Ray Reconstruction); waits for a swap when the conversion changes
+			case "upscale" -> { // "upscale off|fsr|dlss|xess[:preset[:rr[:model]]]": the Upscaling page's Done (rr: Ray Reconstruction, model: DLSS model
+				// auto|l|m|k, e.g. dlss:quality::l); waits for a swap when the conversion changes
 				if (first) {
 					swapsBefore = PackManager.swaps;
 					String[] m = arg.split(":");
 					dev.emrion.shaders.mod.upscale.UpscaleConfig.mode = dev.emrion.shaders.mod.upscale.UpscaleConfig.Mode.valueOf(m[0].toUpperCase(java.util.Locale.ROOT));
 					if (m.length > 1) dev.emrion.shaders.mod.upscale.UpscaleConfig.preset = dev.emrion.shaders.mod.upscale.UpscaleConfig.Preset.valueOf(m[1].toUpperCase(java.util.Locale.ROOT));
 					dev.emrion.shaders.mod.upscale.UpscaleConfig.rayReconstruction = m.length > 2 && m[2].equals("rr");
+					if (m.length > 3) dev.emrion.shaders.mod.upscale.UpscaleConfig.dlssModel = m[3];
 					if (!PackManager.applyUpscale()) swapsBefore = -2; // runtime rebuild only
 				}
 				return swapsBefore == -2 ? ticks > 2 : PackManager.swaps != swapsBefore || PackManager.selected() == null;

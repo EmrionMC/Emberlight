@@ -38,6 +38,8 @@ public final class MotionVectors {
 	private final VulkanContext ctx;
 	public final int width, height;
 	public final RawImage image;
+	/** The depth each pixel moves with (behind glass where the mask says so): frame generation's depth, so it matches the motion. */
+	public final RawImage motionDepth;
 	private final long setLayout, layout, pipeline, objSetLayout, objLayout, objPipeline;
 	// 160 bytes of parameters: more than the 128 bytes of push constants Vulkan guarantees, so a UBO slot per frame in flight
 	private static final int PARAMS = 160, SLOT = 256;
@@ -63,15 +65,19 @@ public final class MotionVectors {
 			int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 					| VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 			image = new RawImage(ctx, VK_FORMAT_R16G16_SFLOAT, w, h, 1, 1, usage, "upscale motion vectors");
+			motionDepth = new RawImage(ctx, VK_FORMAT_R32_SFLOAT, w, h, 1, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "motion depth");
 			int cs = VK_SHADER_STAGE_COMPUTE_BIT;
 			setLayout = new Descriptors.LayoutBuilder().add(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, cs).add(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, cs)
 					.add(2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, cs).add(3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, cs)
-					.add(4, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, cs).add(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, cs).build(ctx, true);
+					.add(4, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, cs).add(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, cs)
+					.add(6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, cs).build(ctx, true);
 			layout = Descriptors.pipelineLayout(ctx, 0, setLayout);
 			params = new RawBuffer(ctx, (long) SLOT * UboRing.REGIONS, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, "motion vector params");
 			pipeline = ComputePipelines.create(ctx, "/assets/emberlight/spv/upscale_motion.comp.spv", layout);
 
-			objSetLayout = new Descriptors.LayoutBuilder().add(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT).build(ctx, true);
+			objSetLayout = new Descriptors.LayoutBuilder().add(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT)
+					.add(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT)
+					.add(2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT).build(ctx, true);
 			objLayout = Descriptors.pipelineLayout(ctx, 16, objSetLayout);
 			long vs = ShaderModules.create(ctx, ShaderModules.resource("/assets/emberlight/spv/object_motion.vert.spv"));
 			long fs = ShaderModules.create(ctx, ShaderModules.resource("/assets/emberlight/spv/object_motion.frag.spv"));
@@ -109,8 +115,10 @@ public final class MotionVectors {
 		prevViewProj.translate((float) d.x, (float) d.y, (float) d.z, toPrev).mul(inv);
 		prevViewProj.mul(inv, toPrevSky);
 		long nearest = ((VulkanGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)).vkSampler();
+		var rt = PackManager.rtState();
+		boolean refraction = compositionView != 0 && rt != null && rt.effects().contains("refraction");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			var writes = VkWriteDescriptorSet.calloc(6, stack);
+			var writes = VkWriteDescriptorSet.calloc(7, stack);
 			paramRegion = (paramRegion + 1) % UboRing.REGIONS;
 			long offset = (long) paramRegion * SLOT;
 			writes.get(4).sType$Default().dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
@@ -120,6 +128,7 @@ public final class MotionVectors {
 			Upscaler.image(writes.get(2), stack, 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nearest, behindView);
 			Upscaler.image(writes.get(3), stack, 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nearest, compositionView != 0 ? compositionView : depthView);
 			Upscaler.image(writes.get(5), stack, 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nearest, distanceView != 0 ? distanceView : depthView);
+			Upscaler.image(writes.get(6), stack, 6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, motionDepth.view);
 			vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 			KHRPushDescriptor.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, writes);
 			var pc = MemoryUtil.memByteBuffer(params.mapped + offset, PARAMS);
@@ -127,11 +136,9 @@ public final class MotionVectors {
 			toPrevSky.get(64, pc);
 			pc.putFloat(128, projection.m00()).putFloat(132, projection.m11()).putFloat(136, projection.m22()).putFloat(140, projection.m32());
 			float eta = Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == FogType.WATER ? 1.333f : 1f / 1.333f;
-			var rt = PackManager.rtState();
-			boolean refraction = compositionView != 0 && rt != null && rt.effects().contains("refraction");
 			pc.putFloat(144, Upscaling.ndcJitterX()).putFloat(148, Upscaling.ndcJitterY()); // as the object pass: same pixels as the gbuffers
 			pc.putFloat(152, distanceView != 0 ? 1f : 0f);
-			pc.putFloat(156, !refraction ? 0f : rt.effects().contains("refraction:glass=0") ? -eta : eta);
+			pc.putFloat(156, refraction ? eta : 0f);
 			vkCmdDispatch(cb, (width + 7) / 8, (height + 7) / 8, 1);
 		}
 		long writer = COMPUTE, written = STORAGE_WRITE;
@@ -141,7 +148,8 @@ public final class MotionVectors {
 			ObjectMotion.build(viewProj, handViewProj.set(Upscaling.unjitteredHand).mul(camera.viewRotationMatrix), reset);
 			objectVertices = ObjectMotion.worldVertices + ObjectMotion.handVertices;
 			if (objectVertices > 0) {
-				drawObjects(cb, depthView, nearest);
+				// through glass (as the camera motion above, only with RT refraction) an object may match the depth behind it
+				drawObjects(cb, depthView, refraction ? behindView : depthView, refraction ? compositionView : depthView, nearest);
 				writer = COLOR_OUT;
 				written = COLOR_WRITE;
 			}
@@ -153,8 +161,8 @@ public final class MotionVectors {
 		return reset;
 	}
 
-	/** Rasterises the moving objects' motion over the camera motion (depth-tested against the scene in the fragment shader). */
-	private void drawObjects(VkCommandBuffer cb, long depthView, long sampler) {
+	/** Rasterises the moving objects' motion over the camera motion (depth-tested against the scene, or what is behind its translucents, in the fragment shader). */
+	private void drawObjects(VkCommandBuffer cb, long depthView, long behindView, long compositionView, long sampler) {
 		int n = objectVertices;
 		long bytes = (long) n * 32;
 		objRegion = (objRegion + 1) % objVertices.length;
@@ -167,7 +175,7 @@ public final class MotionVectors {
 		memory(cb, COMPUTE, STORAGE_WRITE, COLOR_OUT, COLOR_READ | COLOR_WRITE); // loadOp LOAD reads the camera motion
 		RawPass.begin(cb, width, height, image.view);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, objPipeline);
-		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, objLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, depthView);
+		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, objLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, depthView, behindView, compositionView);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			vkCmdBindVertexBuffers(cb, 0, stack.longs(buf.handle), stack.longs(0));
 			var pc = stack.malloc(16);
@@ -192,6 +200,7 @@ public final class MotionVectors {
 
 	public void destroyLater() {
 		if (image != null) image.destroyLater();
+		if (motionDepth != null) motionDepth.destroyLater();
 		if (params != null) params.destroyLater();
 		for (RawBuffer b : objVertices) if (b != null) b.destroyLater();
 		ctx.destroyLater(() -> {
