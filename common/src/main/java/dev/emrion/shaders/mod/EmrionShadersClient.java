@@ -82,6 +82,7 @@ public final class EmrionShadersClient {
 		// F9: unbound in vanilla 26.3 (F1-F7 and F11 are taken)
 		KeyMapping photoKey = registerKey.apply(new KeyMapping("key.emberlight.photo", InputConstants.UNKNOWN.getValue(), category));
 		KeyMapping snapshotKey = registerKey.apply(new KeyMapping("key.emberlight.snapshot", InputConstants.KEY_F9, category));
+		Platform.get().onEndClientTick(dev.emrion.shaders.mod.update.ModrinthUpdateChecker::onClientTick);
 		Platform.get().onEndClientTick(mc -> {
 			while (packKey.consumeClick()) mc.gui.setScreen(new PackScreen(mc.gui.screen())); // on OpenGL it explains how to get Vulkan
 			while (toggleKey.consumeClick()) if (active) {
