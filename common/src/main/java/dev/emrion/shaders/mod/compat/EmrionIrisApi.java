@@ -1,6 +1,6 @@
 package dev.emrion.shaders.mod.compat;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import dev.emrion.shaders.mod.pack.PackManager;
 import dev.emrion.shaders.mod.pack.PackScreen;
 import dev.emrion.shaders.mod.runtime.GeometryHooks;

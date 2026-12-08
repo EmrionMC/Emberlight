@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.components.debug.DebugScreenProfile;
+import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.resources.Identifier;
 
 /** Fabric client entrypoint: wires {@link EmrionShadersClient} to Fabric API. */
@@ -31,9 +32,9 @@ public final class EmberlightFabric implements ClientModInitializer {
 
 	/** Runs before MC creates its debug entry list (loads the F3 profile), like NeoForge's RegisterDebugEntriesEvent. */
 	private static void registerF3() {
-		DebugScreenEntriesAccessor.emrion$register(F3Info.ID, new F3Info());
-		Map<DebugScreenProfile, Map<Identifier, DebugScreenEntryStatus>> profiles = new HashMap<>(DebugScreenEntries.PROFILES);
-		Map<Identifier, DebugScreenEntryStatus> def = new HashMap<>(profiles.get(DebugScreenProfile.DEFAULT));
+		net.minecraft.core.Registry.register(net.minecraft.client.core.registries.BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, F3Info.ID, new F3Info());
+		Map<DebugScreenProfile, Map<net.minecraft.resources.ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus>> profiles = new HashMap<>(DebugScreenEntries.PROFILES);
+		Map<net.minecraft.resources.ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus> def = new HashMap<>(profiles.get(DebugScreenProfile.DEFAULT));
 		def.put(F3Info.ID, DebugScreenEntryStatus.IN_OVERLAY);
 		profiles.put(DebugScreenProfile.DEFAULT, Map.copyOf(def));
 		DebugScreenEntriesAccessor.emrion$setProfiles(Map.copyOf(profiles));

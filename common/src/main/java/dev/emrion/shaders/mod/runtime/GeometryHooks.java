@@ -3,7 +3,7 @@ package dev.emrion.shaders.mod.runtime;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import dev.emrion.shaders.mod.EmrionShadersClient;
 import dev.emrion.shaders.mod.mixin.GameRendererAccessor;
 import dev.emrion.shaders.mod.pack.PackManager;
@@ -42,25 +42,17 @@ public final class GeometryHooks {
 	}
 
 	/** RenderSystem.getCompiledPipelineNullable: our pipeline while a phase pass is open, else null (vanilla). */
-	public static @Nullable CompiledRenderPipeline swap(RenderPipeline p) {
+	public static @Nullable CompiledRenderPipeline swap(RenderPipeline p, com.mojang.renderpearl.api.pipeline.RenderPassLayout.Subpass subpass) {
 		if (dev.emrion.shaders.mod.pipeline.GbufferPipelines.compilingOriginal) return null;
 		FrameExecutor e = exec();
 		Context c = e == null ? null : e.context();
 		if (c == null) return null;
+		// a pass MC opens inside a phase (none known yet) keeps vanilla pipelines; ours fit only the phase's layout
+		if (!subpass.renderPassLayout().equals(e.pipelines().gbuffers.layout(c == Context.SHADOW ? c : Context.WORLD))) return null;
 		if (c == Context.WORLD && blockEntityDraw) c = Context.BLOCK_ENTITY;
 		CompiledRenderPipeline ours = e.pipelines().gbuffers.get(c, p);
 		if (ours == null && LOGGED.add(p)) EmrionShadersClient.LOG.warn("Pipeline {} draws in a gbuffers phase but has no pack pipeline; it renders vanilla", p.getLocation());
 		return ours;
-	}
-
-	/** True while the open gbuffers pass has more than one attachment group (FrontendRenderPassMixin then asks {@link #switchGroup}). */
-	public static boolean attachmentGroups;
-
-	/** FrontendRenderPass.setPipeline HEAD in a grouped pass: the pass's new colour attachments, or null if they stay. */
-	public static java.util.@Nullable List<com.mojang.renderpearl.api.commands.RenderPassDescriptor.Attachment<java.util.Optional<org.joml.Vector4fc>>> switchGroup(
-			org.lwjgl.vulkan.VkCommandBuffer cb, CompiledRenderPipeline p) {
-		FrameExecutor e = exec();
-		return e == null ? null : e.switchGroup(cb, p);
 	}
 
 	/** Opens the pass of {@code phaseName} (after running the raw commands before it); null if no pack phase applies. */
@@ -135,6 +127,9 @@ public final class GeometryHooks {
 	 * up to the translucent phase (depthtex1 copy, deferred), lets MC draw translucents into a new pass, then the
 	 * translucent hand. Returns false (MC continues normally) when no pack phase is open.
 	 */
+	/** MC's water mask sampler, as MC set it on the main pass this frame (FrontendRenderPassMixin); translucent pipelines with a water mask read it. */
+	public static @org.jspecify.annotations.Nullable Object waterMask;
+
 	public static boolean splitMainPass(RenderPass opaque, java.util.function.Consumer<RenderPass> translucents) {
 		FrameExecutor e = exec();
 		if (e == null || e.context() == null) return false;
@@ -144,11 +139,12 @@ public final class GeometryHooks {
 		RenderPass pass = openPhase("translucent", Context.WORLD, UniformSystem.Phase.WORLD, ENTITIES);
 		if (pass == null) { // no translucent phase in the plan: MC's own pass, vanilla pipelines
 			var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-			pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Main (translucent)", main.getColorTextureView(),
+			pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Main (translucent)", net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH, main.getColorTextureView(),
 					java.util.Optional.empty(), main.getDepthTextureView(), java.util.OptionalDouble.empty());
 		}
 		try (RenderPass p = pass) {
 			RenderSystem.bindDefaultUniforms(p);
+			if (waterMask instanceof com.mojang.renderpearl.util.TextureViewAndSampler w) p.setUniform("WaterMaskSampler", w.view(), w.sampler());
 			translucents.accept(p);
 		}
 		e.endPhase();
@@ -246,7 +242,7 @@ public final class GeometryHooks {
 	/** The block-entity copy of an entity-program render type (the type itself for others and outlines). */
 	public static net.minecraft.client.renderer.rendertype.RenderType blockEntityCopy(net.minecraft.client.renderer.rendertype.RenderType t) {
 		if (t.isOutline()) return t;
-		var e = dev.emrion.shaders.mod.pipeline.GbufferMapping.get(t.pipeline());
+		var e = dev.emrion.shaders.mod.pipeline.GbufferMapping.get(((dev.emrion.shaders.mod.mixin.RenderTypeAccessor) t).emrion$pipeline());
 		if (e == null || !e.program().startsWith("gbuffers_entities")) return t;
 		return BLOCK_ENTITY_TYPES.computeIfAbsent(t, x -> net.minecraft.client.renderer.rendertype.RenderType.create(
 				BLOCK_ENTITY_PREFIX + ((dev.emrion.shaders.mod.mixin.RenderTypeAccessor) x).emrion$name(), ((dev.emrion.shaders.mod.mixin.RenderTypeAccessor) x).emrion$state()));

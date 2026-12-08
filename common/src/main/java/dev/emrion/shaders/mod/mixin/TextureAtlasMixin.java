@@ -6,7 +6,6 @@ import dev.emrion.shaders.mod.pbr.PbrAtlases;
 import dev.emrion.shaders.mod.pbr.PbrTextures;
 import dev.emrion.shaders.mod.pipeline.GeometryPipelines;
 import dev.emrion.shaders.mod.vk.SparseAtlas;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,7 +18,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the layout, animated in the same tick, and backed sparsely from the sprite rectangles.
  */
 @Mixin(TextureAtlas.class)
-public abstract class TextureAtlasMixin extends AbstractTexture {
+public abstract class TextureAtlasMixin {
+	@org.spongepowered.asm.mixin.Shadow public abstract net.minecraft.client.renderer.texture.TextureResources getTexture();
+
 	@Inject(method = "upload", at = @At("HEAD"))
 	private void emrion$sparse(SpriteLoader.Preparations prep, CallbackInfo ci) {
 		if (!EmrionShadersClient.active()) return;
@@ -45,7 +46,7 @@ public abstract class TextureAtlasMixin extends AbstractTexture {
 	@Inject(method = "createTexture", at = @At("TAIL"))
 	private void emrion$created(CallbackInfo ci) {
 		SparseAtlas.clearExpected();
-		GeometryPipelines.ATLAS_TEXTURES.add(getTexture()); // atlasSize is non-zero only for atlas textures (Iris)
-		if ((Object) this instanceof PbrAtlases.PbrAtlas pbr) RenderSystem.getDevice().createCommandEncoder().clearColorTexture(getTexture(), pbr.clear);
+		GeometryPipelines.ATLAS_TEXTURES.add(getTexture().texture()); // atlasSize is non-zero only for atlas textures (Iris)
+		if ((Object) this instanceof PbrAtlases.PbrAtlas pbr) RenderSystem.getDevice().createCommandEncoder().clearColorTexture(getTexture().texture(), pbr.clear);
 	}
 }

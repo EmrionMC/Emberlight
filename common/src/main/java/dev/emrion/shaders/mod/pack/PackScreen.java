@@ -195,13 +195,13 @@ public final class PackScreen extends EmberScreen {
 	}
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-		if (!hidden) super.extractBackground(g, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor g) {
+		if (!hidden) super.extractBackground(g);
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-		if (!hidden) super.extractRenderState(g, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		if (!hidden) super.extractRenderState(g);
 	}
 
 }

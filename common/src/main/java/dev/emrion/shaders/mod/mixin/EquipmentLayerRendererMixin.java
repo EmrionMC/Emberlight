@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.world.item.equipment.trim.ArmorTrim;
 
@@ -29,19 +29,18 @@ import net.minecraft.world.item.equipment.trim.ArmorTrim;
  */
 @Mixin(EquipmentLayerRenderer.class)
 public class EquipmentLayerRendererMixin {
-	@WrapMethod(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)V")
-	private void emrion$armourId(EquipmentClientInfo.LayerType type, ResourceKey<EquipmentAsset> asset, Model<?> model, Object state, ItemStack stack,
-			PoseStack poseStack, SubmitNodeCollector collector, int light, Identifier texture, int outline, int color, Operation<Void> original) {
+	@WrapMethod(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)I")
+	private int emrion$armourId(EquipmentClientInfo.LayerType type, ResourceKey<EquipmentAsset> asset, Model<?> model, Object state, ItemStack stack,
+			PoseStack poseStack, SubmitNodeCollector collector, int light, Identifier texture, int outline, int order, Operation<Integer> original) {
 		emrion$armourItem = -1;
 		if (!EmrionVertexFormats.active() || stack.isEmpty()) {
-			original.call(type, asset, model, state, stack, poseStack, collector, light, texture, outline, color);
-			return;
+			return original.call(type, asset, model, state, stack, poseStack, collector, light, texture, outline, order);
 		}
 		int item = EntityIds.item;
 		Identifier id = stack.get(DataComponents.ITEM_MODEL);
 		EntityIds.item = emrion$armourItem = EmrionVertexFormats.ids().item(id != null ? id : BuiltInRegistries.ITEM.getKey(stack.getItem()));
 		try {
-			original.call(type, asset, model, state, stack, poseStack, collector, light, texture, outline, color);
+			return original.call(type, asset, model, state, stack, poseStack, collector, light, texture, outline, order);
 		} finally {
 			EntityIds.item = item;
 			emrion$armourItem = -1;
@@ -52,18 +51,18 @@ public class EquipmentLayerRendererMixin {
 	@Unique
 	private int emrion$armourItem = -1;
 
-	@Inject(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)V",
+	@Inject(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)I",
 			at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/entity/layers/EquipmentLayerRenderer;trimTextureLookup:Ljava/util/function/Function;"))
-	private void emrion$trimId(CallbackInfo ci, @Local ArmorTrim trim) {
+	private void emrion$trimId(CallbackInfoReturnable<Integer> cir, @Local ArmorTrim trim) {
 		if (emrion$armourItem < 0) return;
 		String palette = trim.material().value().paletteId().getPath();
 		EntityIds.item = EmrionVertexFormats.ids().item(Identifier.withDefaultNamespace("trim_" + palette.substring(palette.lastIndexOf('/') + 1)));
 	}
 
-	@Inject(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)V",
+	@Inject(method = "renderLayers(Lnet/minecraft/client/resources/model/EquipmentClientInfo$LayerType;Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/world/item/ItemStack;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/resources/Identifier;II)I",
 			at = @At(value = "INVOKE", ordinal = 1, shift = At.Shift.AFTER,
 					target = "Lnet/minecraft/client/renderer/OrderedSubmitNodeCollector;submitModel(Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/rendertype/RenderType;IIILnet/minecraft/client/renderer/texture/UvMapping;I)V"))
-	private void emrion$trimDone(CallbackInfo ci) {
+	private void emrion$trimDone(CallbackInfoReturnable<Integer> cir) {
 		if (emrion$armourItem >= 0) EntityIds.item = emrion$armourItem; // the trim's glint again as the armour
 	}
 }

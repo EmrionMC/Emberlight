@@ -624,7 +624,7 @@ public final class PackRuntime {
 			var tex = RenderSystem.getDevice().createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
 					GpuFormat.RGBA8_UNORM, source.getWidth(), source.getHeight(), 1, 1);
 			sh.ownedTextures.add(tex); // owned before the upload can throw
-			RenderSystem.getDevice().createCommandEncoder().writeToTexture(tex, source);
+			source.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), tex);
 			var view = RenderSystem.getDevice().createTextureView(tex);
 			sh.ownedViews.add(view);
 			Img img = new Img(label, null);

@@ -107,10 +107,10 @@ public class GameRendererMixin {
 		return original.call(ours != null ? ours : dispatcher, storage);
 	}
 
-	@WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
-	private RenderPass emrion$handPass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color, Optional<Vector4fc> clearColor,
-			GpuTextureView depth, OptionalDouble clearDepth, Operation<RenderPass> original) {
+	@WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/pipeline/RenderPassLayout;Lcom/mojang/renderpearl/api/textures/GpuTextureView;[Lcom/mojang/renderpearl/api/textures/GpuTextureView;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
+	private RenderPass emrion$handPass(CommandEncoder encoder, Supplier<String> label, com.mojang.renderpearl.api.pipeline.RenderPassLayout layout, GpuTextureView color,
+			GpuTextureView[] depth, Operation<RenderPass> original) {
 		RenderPass ours = EmrionShadersClient.active() ? GeometryHooks.handPass() : null;
-		return ours != null ? ours : original.call(encoder, label, color, clearColor, depth, clearDepth);
+		return ours != null ? ours : original.call(encoder, label, layout, color, depth);
 	}
 }

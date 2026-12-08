@@ -62,10 +62,10 @@ public final class HudlessVignette {
 			ShaderModules.destroy(ctx, vs);
 			ShaderModules.destroy(ctx, fs);
 		}
-		long tex = ((VulkanGpuTextureView) Minecraft.getInstance().getTextureManager().getTexture(TEXTURE).getTextureView()).vkImageView();
+		long tex = ((VulkanGpuTextureView) Minecraft.getInstance().getTextureManager().getTexture(TEXTURE).textureView()).vkImageView();
 		long linear = ((VulkanGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)).vkSampler(); // the texture has blur
 		var cb = RawCommands.begin(ctx);
-		RawPass.begin(cb, main.width, main.height, ((VulkanGpuTextureView) main.getColorTextureView()).vkImageView());
+		RawPass.begin(cb, pipeline, main.width, main.height, ((VulkanGpuTextureView) main.getColorTextureView()).vkImageView());
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, linear, tex);
 		try (MemoryStack stack = MemoryStack.stackPush()) {

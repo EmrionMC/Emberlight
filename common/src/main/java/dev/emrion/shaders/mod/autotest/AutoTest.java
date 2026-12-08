@@ -935,7 +935,7 @@ public final class AutoTest {
 			}
 			case "rawkey" -> { // "rawkey f2": press and release through KeyboardHandler, as from the keyboard (F2 screenshot, debug keys)
 				int code = com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard." + arg).getValue();
-				var ev = new net.minecraft.client.input.KeyEvent(code, org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(code, (short) 0, true), 0);
+				var ev = new net.minecraft.client.input.KeyEvent(code, org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(code, (short) 0, true), 0, false);
 				mc.keyboardHandler.keyPress(mc.getWindow().handle(), 1, ev);
 				mc.keyboardHandler.keyPress(mc.getWindow().handle(), 0, ev);
 				return true;
@@ -947,7 +947,7 @@ public final class AutoTest {
 				if (mc.gui.screen() != null) {
 					// key = scancode; the screens' navigation (Tab, arrows) reads the layout keycode
 					int keycode = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(code, (short) 0, true);
-					mc.gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(code, keycode, mods));
+					mc.gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(code, keycode, mods, false));
 					if (mc.gui.screen() != null && mc.gui.screen().getFocused() instanceof net.minecraft.client.gui.components.AbstractWidget w)
 						EmrionShadersClient.LOG.info("Autotest: key {} -> focus '{}'", arg, w.getMessage().getString());
 				}

@@ -2,8 +2,8 @@ package dev.emrion.shaders.mod.vertex;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import dev.emrion.shaders.format.VertexLayouts;
 import java.util.List;
 import org.junit.jupiter.api.Test;

@@ -20,6 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class VulkanBackendRtMixin {
 	@Inject(method = "createDevice(Lcom/mojang/renderpearl/backend/vulkan/init/FeatureSet;Lcom/mojang/renderpearl/backend/vulkan/VulkanPhysicalDevice;)Lorg/lwjgl/vulkan/VkDevice;", at = @At("HEAD"))
 	private static void emrion$rtEnabled(FeatureSet featureSet, VulkanPhysicalDevice physicalDevice, CallbackInfoReturnable<?> cir) {
+		dev.emrion.shaders.mod.vk.RawPass.supported = featureSet.contains(dev.emrion.shaders.mod.vk.RawPass.FEATURE_SET);
 		RtCapability.enabled = RtCapability.REQUESTED && featureSet.contains(RtCapability.FEATURE_SET);
 		dev.emrion.shaders.mod.rt.RtOmm.supported = RtCapability.enabled && featureSet.contains(dev.emrion.shaders.mod.rt.RtOmm.FEATURE_SET);
 		dev.emrion.shaders.mod.rt.RtRaygen.supported = RtCapability.enabled && featureSet.contains(dev.emrion.shaders.mod.rt.RtRaygen.FEATURE_SET);

@@ -11,6 +11,9 @@ public interface RenderTypeAccessor {
 	@Accessor("name")
 	String emrion$name();
 
+	@Accessor("nonOitPipeline")
+	com.mojang.blaze3d.pipeline.RenderPipeline emrion$pipeline();
+
 	@Accessor("state")
 	RenderSetup emrion$state();
 }

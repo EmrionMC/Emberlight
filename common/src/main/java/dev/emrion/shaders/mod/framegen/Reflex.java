@@ -147,8 +147,14 @@ public final class Reflex {
 		int interval = m != Mode.OFF && framerateLimit > 0 && framerateLimit < 260 && !forcedByFrameGen() ? 1_000_000 / framerateLimit : 0;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			if (m.ordinal() != appliedMode || interval != appliedIntervalUs) {
-				int r = vkSetLatencySleepModeNV(device, sc, VkLatencySleepModeInfoNV.calloc(stack).sType$Default()
-						.lowLatencyMode(m != Mode.OFF).lowLatencyBoost(m == Mode.BOOST).minimumIntervalUs(interval));
+				int r;
+				Presenter.LOCK.lock();
+				try {
+					r = vkSetLatencySleepModeNV(device, sc, VkLatencySleepModeInfoNV.calloc(stack).sType$Default()
+							.lowLatencyMode(m != Mode.OFF).lowLatencyBoost(m == Mode.BOOST).minimumIntervalUs(interval));
+				} finally {
+					Presenter.LOCK.unlock();
+				}
 				if (r != VK_SUCCESS) {
 					// not applied: keep MC's own limiter (capsFrameRate false) and stop trying for this session
 					sleepBroken = true;
@@ -177,7 +183,13 @@ public final class Reflex {
 
 	private static void sleep(MemoryStack stack, long sc) {
 		long value = ++sleepValue;
-		int r = vkLatencySleepNV(device, sc, VkLatencySleepInfoNV.calloc(stack).sType$Default().signalSemaphore(semaphore).value(value));
+		int r;
+		Presenter.LOCK.lock(); // only queues the signal; the wait for it below is outside the lock
+		try {
+			r = vkLatencySleepNV(device, sc, VkLatencySleepInfoNV.calloc(stack).sType$Default().signalSemaphore(semaphore).value(value));
+		} finally {
+			Presenter.LOCK.unlock();
+		}
 		if (r != VK_SUCCESS) { // like the timeout below; also hands frame pacing back to MC's limiter right away
 			sleepBroken = true;
 			appliedIntervalUs = 0;
@@ -323,9 +335,13 @@ public final class Reflex {
 		}
 	}
 
+	/** The swapchain must be externally synchronized: the frame generation presenter presents on it from its own thread. */
 	private static void marker(long sc, long id, int marker) {
+		Presenter.LOCK.lock();
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			vkSetLatencyMarkerNV(device, sc, VkSetLatencyMarkerInfoNV.calloc(stack).sType$Default().presentID(id).marker(marker));
+		} finally {
+			Presenter.LOCK.unlock();
 		}
 	}
 
@@ -335,7 +351,12 @@ public final class Reflex {
 			var reports = VkLatencyTimingsFrameReportNV.calloc(64, stack);
 			for (var r : reports) r.sType$Default();
 			var info = VkGetLatencyMarkerInfoNV.calloc(stack).sType$Default().timingCount(64).pTimings(reports);
-			vkGetLatencyTimingsNV(device, sc, info);
+			Presenter.LOCK.lock();
+			try {
+				vkGetLatencyTimingsNV(device, sc, info);
+			} finally {
+				Presenter.LOCK.unlock();
+			}
 			double winGpu = 0;
 			int n = 0;
 			for (int i = 0; i < info.timingCount(); i++) {

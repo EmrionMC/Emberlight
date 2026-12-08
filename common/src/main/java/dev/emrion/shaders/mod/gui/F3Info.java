@@ -20,23 +20,23 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jspecify.annotations.Nullable;
 
 /** Our F3 debug screen entry (emberlight:state): what really runs, like the main screen's tiles (never "on" when it is not). */
 public final class F3Info implements DebugScreenEntry {
-	public static final Identifier ID = Identifier.fromNamespaceAndPath(EmrionShadersClient.MOD_ID, "state");
+	public static final ResourceKey<DebugScreenEntry> ID = ResourceKey.create(net.minecraft.client.core.registries.ClientRegistries.DEBUG_SCREEN_ENTRY,
+			Identifier.fromNamespaceAndPath(EmrionShadersClient.MOD_ID, "state"));
+	private static final net.minecraft.client.gui.components.debug.DebugGroup GROUP = net.minecraft.client.gui.components.debug.DebugGroup.Builder.titleless().build();
 	private static final String VERSION = Platform.get().modVersions().getOrDefault(EmrionShadersClient.MOD_ID, "?");
-	/** Set by {@link #display}; DebugScreenOverlayMixin adds the lines itself when an F3 replacement (BetterF3) skipped us. */
-	public static boolean displayed;
 	/** The ray-traced effects of RtConfig.request(); the rest of a manifest's effects (upscale, prepass, materials, ...) is plumbing. */
 	private static final List<String> RT_EFFECTS = List.of(NativeCompiler.RT_EFFECT, "shadows", "reflections", "gi", "ao", "blocklight", "caustics", "refraction");
 
 	@Override
 	public void display(DebugScreenDisplayer displayer, @Nullable Level level, @Nullable LevelChunk clientChunk, @Nullable LevelChunk serverChunk) {
-		displayed = true;
-		displayer.addToGroup(ID, lines());
+		displayer.addToGroup(GROUP, lines());
 	}
 
 	@Override

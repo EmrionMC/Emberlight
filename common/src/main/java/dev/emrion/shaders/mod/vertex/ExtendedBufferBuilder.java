@@ -5,7 +5,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.emrion.shaders.mod.mixin.BufferBuilderAccessor;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.jspecify.annotations.Nullable;
@@ -85,7 +85,7 @@ public final class ExtendedBufferBuilder extends BufferBuilder {
 	private static final boolean LITTLE_ENDIAN = java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN;
 
 	private static byte normalByte(float c) {
-		return (byte) ((int) (net.minecraft.util.Mth.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
+		return (byte) ((int) (Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
 	}
 
 	/** Sodium's VertexBufferWriter fast path (ExtendedBufferBuilderMixin): entity quads only; text keeps the VertexConsumer calls. */

@@ -26,7 +26,7 @@ abstract class LevelLoadingScreenMixin {
 
 	/** The HUD is not drawn under a screen. */
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
-	private void emrion$loadingPanel(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a, CallbackInfo ci) {
+	private void emrion$loadingPanel(GuiGraphicsExtractor graphics, CallbackInfo ci) {
 		LoadingHud.draw(graphics);
 	}
 }

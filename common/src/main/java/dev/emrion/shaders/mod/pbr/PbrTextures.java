@@ -7,15 +7,16 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import dev.emrion.shaders.mod.EmrionShadersClient;
-import dev.emrion.shaders.mod.mixin.AbstractTextureAccessor;
+import dev.emrion.shaders.mod.mixin.TextureManagerEntryAccessor;
 import dev.emrion.shaders.mod.mixin.TextureManagerAccessor;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.SimpleTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureContents;
+import net.minecraft.client.renderer.texture.TextureProvider2d;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.jspecify.annotations.Nullable;
@@ -25,7 +26,7 @@ public final class PbrTextures {
 	private PbrTextures() {}
 
 	/** A texture's maps: its atlas's PBR atlases, or its own textures; all null = defaults. */
-	private record Holder(@Nullable PbrAtlases atlas, @Nullable SimpleTexture normal, @Nullable SimpleTexture specular) {}
+	private record Holder(@Nullable PbrAtlases atlas, @Nullable TextureResources normal, @Nullable TextureResources specular) {}
 
 	private static final Holder NONE = new Holder(null, null, null);
 	private static final NextFrameCache<GpuTexture, Holder> CACHE = new NextFrameCache<>();
@@ -37,8 +38,8 @@ public final class PbrTextures {
 	public static void views(@Nullable GpuTexture albedo, long[] out, int at) {
 		Holder h = albedo == null ? NONE : CACHE.get(albedo);
 		if (h == null) h = NONE; // queued: loads at the next frame start
-		GpuTextureView n = h.atlas != null ? h.atlas.normalsView() : h.normal != null ? h.normal.getTextureView() : null;
-		GpuTextureView s = h.atlas != null ? h.atlas.specularView() : h.specular != null ? h.specular.getTextureView() : null;
+		GpuTextureView n = h.atlas != null ? h.atlas.normalsView() : h.normal != null ? h.normal.textureView() : null;
+		GpuTextureView s = h.atlas != null ? h.atlas.specularView() : h.specular != null ? h.specular.textureView() : null;
 		out[at] = n != null ? ((VulkanGpuTextureView) n).vkImageView() : defaultNormal;
 		out[at + 1] = s != null ? ((VulkanGpuTextureView) s).vkImageView() : defaultSpecular;
 	}
@@ -63,39 +64,36 @@ public final class PbrTextures {
 	private static Map<GpuTexture, Holder> load(Set<GpuTexture> pending) {
 		Map<GpuTexture, Holder> out = new IdentityHashMap<>();
 		Minecraft mc = Minecraft.getInstance();
-		for (AbstractTexture t : ((TextureManagerAccessor) mc.getTextureManager()).emrion$byPath().values()) {
-			GpuTexture g = ((AbstractTextureAccessor) t).emrion$texture();
-			if (g != null && pending.contains(g)) out.put(g, holder(t, mc.getResourceManager()));
+		for (var e : ((TextureManagerAccessor) mc.getTextureManager()).emrion$byPath().entrySet()) {
+			var entry = (TextureManagerEntryAccessor) e.getValue();
+			GpuTexture g = entry.emrion$current() == null ? null : entry.emrion$current().textureView().texture();
+			if (g != null && pending.contains(g)) out.put(g, holder(e.getKey(), entry.emrion$provider(), mc.getResourceManager()));
 		}
 		for (GpuTexture g : pending) out.putIfAbsent(g, NONE); // not a TextureManager texture
 		return out;
 	}
 
-	private static Holder holder(AbstractTexture t, ResourceManager resources) {
-		if (t.getClass() == TextureAtlas.class) {
-			PbrAtlases atlas = PbrAtlases.of(((TextureAtlas) t).location());
+	private static Holder holder(Identifier id, Object provider, ResourceManager resources) {
+		if (provider instanceof ExternalTextureProvider) { // a TextureAtlas registers itself so since 26.4
+			PbrAtlases atlas = PbrAtlases.of(id);
 			if (atlas == null) return NONE;
 			atlas.build();
 			return new Holder(atlas, null, null);
 		}
-		if (t.getClass() != SimpleTexture.class) return NONE; // Iris: SimplePBRLoader is registered for exactly SimpleTexture
-		Identifier id = ((SimpleTexture) t).resourceId();
-		SimpleTexture n = map(id, "_n", resources), s = map(id, "_s", resources);
+		if (provider != TextureProvider2d.INSTANCE) return NONE; // Iris: SimplePBRLoader is registered for exactly SimpleTexture
+		TextureResources n = map(id, "_n", resources), s = map(id, "_s", resources);
 		if (n == null && s == null) return NONE;
 		EmrionShadersClient.LOG.info("PBR maps for {}: normal {}, specular {}", id, size(n), size(s));
 		return new Holder(null, n, s);
 	}
 
-	private static @Nullable SimpleTexture map(Identifier id, String suffix, ResourceManager resources) {
+	private static @Nullable TextureResources map(Identifier id, String suffix, ResourceManager resources) {
 		Identifier location = id.withPath(p -> withSuffix(p, suffix));
 		if (resources.getResource(location).isEmpty()) return null;
-		SimpleTexture texture = new SimpleTexture(location);
-		try {
-			texture.apply(texture.loadContents(resources));
-			return texture;
+		try (TextureContents contents = TextureProvider2d.INSTANCE.prepareState(resources, location)) {
+			return TextureProvider2d.INSTANCE.createTexture(contents, location);
 		} catch (Exception e) {
 			EmrionShadersClient.LOG.warn("Could not load PBR map {}: {}", location, e.toString());
-			texture.close();
 			return null;
 		}
 	}
@@ -106,8 +104,8 @@ public final class PbrTextures {
 		return dot <= path.lastIndexOf('/') ? path + suffix : path.substring(0, dot) + suffix + path.substring(dot);
 	}
 
-	private static String size(@Nullable SimpleTexture t) {
-		return t == null ? "none" : t.getTexture().getWidth(0) + "x" + t.getTexture().getHeight(0);
+	private static String size(@Nullable TextureResources t) {
+		return t == null ? "none" : t.texture().getWidth(0) + "x" + t.texture().getHeight(0);
 	}
 
 	private static long solid(String label, int abgr) {
@@ -115,7 +113,7 @@ public final class PbrTextures {
 			image.setPixelABGR(0, 0, abgr);
 			var device = RenderSystem.getDevice();
 			GpuTexture tex = device.createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
-			device.createCommandEncoder().writeToTexture(tex, image);
+			image.writeToGpuTexture(device.createCommandEncoder(), tex);
 			GpuTextureView view = device.createTextureView(tex);
 			DEFAULT_VIEWS.add(view);
 			return ((VulkanGpuTextureView) view).vkImageView();

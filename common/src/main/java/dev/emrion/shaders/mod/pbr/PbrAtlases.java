@@ -63,7 +63,7 @@ public final class PbrAtlases {
 		public final Vector4f clear;
 
 		PbrAtlas(Identifier location, Type type) {
-			super(location);
+			super(Minecraft.getInstance().getTextureManager(), location);
 			clear = type.clear;
 		}
 	}
@@ -140,7 +140,7 @@ public final class PbrAtlases {
 
 	public static @Nullable GpuTextureView blockAtlas() {
 		PbrAtlases b = blocks();
-		return b == null ? null : b.layout.base().getTextureView();
+		return b == null ? null : b.layout.base().getTexture().textureView();
 	}
 
 	/** Starts building the block atlas's maps unless built or under way. */
@@ -150,11 +150,11 @@ public final class PbrAtlases {
 	}
 
 	public @Nullable GpuTextureView normalsView() {
-		return normals == null ? null : normals.getTextureView();
+		return normals == null ? null : normals.getTexture().textureView();
 	}
 
 	public @Nullable GpuTextureView specularView() {
-		return specular == null ? null : specular.getTextureView();
+		return specular == null ? null : specular.getTexture().textureView();
 	}
 
 	// ---- hooks (render thread) -----------------------------------------------------------------------------------------
@@ -397,9 +397,9 @@ public final class PbrAtlases {
 		Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("debug/pbr");
 		try {
 			Files.createDirectories(dir);
-			l.base().dumpContents(l.base().location(), dir);
-			if (normals != null) normals.dumpContents(normals.location(), dir);
-			if (specular != null) specular.dumpContents(specular.location(), dir);
+			l.base().getTexture().dumpContents(l.base().location(), dir);
+			if (normals != null) normals.getTexture().dumpContents(normals.location(), dir);
+			if (specular != null) specular.getTexture().dumpContents(specular.location(), dir);
 			EmrionShadersClient.LOG.info("PBR atlases dumped to {}", dir);
 		} catch (IOException e) {
 			EmrionShadersClient.LOG.warn("PBR atlas dump failed", e);

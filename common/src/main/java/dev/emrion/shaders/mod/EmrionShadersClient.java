@@ -159,6 +159,12 @@ public final class EmrionShadersClient {
 			if (!Platform.get().isModLoaded("iris")) vulkanNotice(client);
 			return false;
 		}
+		if (!dev.emrion.shaders.mod.vk.RawPass.supported) {
+			LOG.warn("Emberlight needs VK_KHR_dynamic_rendering and VK_KHR_push_descriptor, which this device lacks. The mod stays inert.");
+			return false;
+		}
+		if (!dev.emrion.shaders.mod.vk.RawPass.checkColorLimit() && dev.emrion.shaders.mod.autotest.AutoTest.ACTIVE)
+			throw new IllegalStateException("autotest: render pass colour attachment limit check failed (see the error above)");
 		active = true;
 		VulkanContext.get().pipelineCache(); // render thread: background pipeline builds only read these
 		PackManager.init();
@@ -169,6 +175,7 @@ public final class EmrionShadersClient {
 	/** The client is stopping (registered only after {@link #clientStarted} returned true). */
 	public static void clientStopping() {
 		boolean buildsDone = PackManager.shutdown();
+		dev.emrion.shaders.mod.pipeline.GeometryPipelines.closeLeftovers();
 		dev.emrion.shaders.mod.framegen.FrameGen.shutdown(VulkanContext.get()); // presenter off before NGX and the device go
 		dev.emrion.shaders.mod.framegen.Reflex.shutdown(); // after the presenter: no more markers or presents
 		dev.emrion.shaders.mod.upscale.VanillaUpscale.shutdown();

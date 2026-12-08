@@ -248,7 +248,7 @@ final class Builtins {
 		fogStart = cs.fogData.environmentalStart;
 		fogEnd = cs.fogData.environmentalEnd;
 		fogDensity = -1.0f;
-		if (camera.getFluidInCamera() == FogType.WATER) {
+		if (camera.getFogType() == FogType.WATER) {
 			fogDensity = 0.05f;
 			if (camera.entity() instanceof LocalPlayer lp) fogDensity -= lp.getWaterVision() * lp.getWaterVision() * 0.03f;
 		}
@@ -293,14 +293,14 @@ final class Builtins {
 
 	// ---- value helpers ---------------------------------------------------------------------------------------------
 
-	float rainStrength() { return Mth.clamp(level.getRainLevel(pt), 0.0f, 1.0f); }
+	float rainStrength() { return Math.clamp(level.getRainLevel(pt), 0.0f, 1.0f); }
 
 	private Holder<Biome> biomeHolder() { return player.level().getBiome(player.blockPosition()); }
 
 	private boolean survival() { return mc.gameMode != null && mc.gameMode.getPlayerMode().isSurvival(); }
 
 	private int isEyeInWater() {
-		FogType t = camera.getFluidInCamera();
+		FogType t = camera.getFogType();
 		if (t == FogType.WATER) return 1;
 		if (t == FogType.LAVA && !player.isSpectator()) return 2;
 		return t == FogType.POWDER_SNOW ? 3 : 0;
@@ -309,7 +309,7 @@ final class Builtins {
 	private float blindness() {
 		if (camEntity instanceof LivingEntity le) {
 			MobEffectInstance e = le.getEffect(MobEffects.BLINDNESS);
-			if (e != null) return e.isInfiniteDuration() ? 1.0f : Mth.clamp(e.getDuration() / 20.0f, 0.0f, 1.0f);
+			if (e != null) return e.isInfiniteDuration() ? 1.0f : Math.clamp(e.getDuration() / 20.0f, 0.0f, 1.0f);
 		}
 		return 0.0f;
 	}
@@ -325,11 +325,11 @@ final class Builtins {
 	private float nightVision() {
 		if (camEntity instanceof LivingEntity le && le.hasEffect(MobEffects.NIGHT_VISION)) {
 			float s = GameRenderer.nightVisionScale(le, pt);
-			if (s > 0) return Mth.clamp(s, 0.0f, 1.0f);
+			if (s > 0) return Math.clamp(s, 0.0f, 1.0f);
 		}
 		if (player.hasEffect(MobEffects.CONDUIT_POWER)) {
 			float w = player.getWaterVision();
-			if (w > 0.0f) return Mth.clamp(w, 0.0f, 1.0f);
+			if (w > 0.0f) return Math.clamp(w, 0.0f, 1.0f);
 		}
 		return 0.0f;
 	}
@@ -528,7 +528,7 @@ final class Builtins {
 			Vector3d c = tracker.currentUnshifted;
 			put3(o, i, (float) (c.x - v.x), (float) (c.y - v.y), (float) (c.z - v.z));
 		});
-		f("thunderStrength", () -> Mth.clamp(level.getThunderLevel(pt), 0.0f, 1.0f));
+		f("thunderStrength", () -> Math.clamp(level.getThunderLevel(pt), 0.0f, 1.0f));
 		f("currentPlayerHealth", () -> survival() ? player.getHealth() / player.getMaxHealth() : -1);
 		b("heavyFog", () -> mc.gui.hud.getBossOverlay().shouldCreateWorldFog());
 		f("maxPlayerHealth", () -> survival() ? player.getMaxHealth() : -1);
@@ -629,7 +629,7 @@ final class Builtins {
 		i("currentRenderedItemId", () -> -1);
 		i("anisotropicFiltering", () -> mc.options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC ? mc.options.maxAnisotropyValue() : 0);
 		f("pi", () -> (float) Math.PI);
-		f("playerMood", () -> camEntity instanceof LocalPlayer lp ? Mth.clamp(lp.getCurrentMood(), 0.0f, 1.0f) : 0.0f);
+		f("playerMood", () -> camEntity instanceof LocalPlayer lp ? Math.clamp(lp.getCurrentMood(), 0.0f, 1.0f) : 0.0f);
 		// shortcut: constantMood stays 0 (Iris tracks it with a sound-handler mixin), add when a pack needs it
 		f("constantMood", () -> 0.0f);
 		put("eyeBrightness", "ivec2", (o, i) -> { o[i] = eyeBlock; o[i + 1] = eyeSky; });

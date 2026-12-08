@@ -4,11 +4,11 @@ import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
@@ -62,15 +62,12 @@ public final class GbufferPipelines {
 
 	/** The colortex targets written by any gbuffers program, by index. */
 	public final List<String> targets;
-	/** Attachment groups: one if it fits maxColorAttachments, else a pass switches groups when a pipeline of another is set. */
-	public final List<List<String>> groups;
-	private final List<List<ColorTargetState>> groupStates;
-	private final Map<String, Integer> programGroup = new HashMap<>();
-	/** Our pipeline → its attachment group; empty with a single group. */
-	private final Map<com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline, Integer> pipelineGroup = new IdentityHashMap<>();
+	private final List<ColorTargetState> targetStates;
 	/** The same for the shadow passes: shadowcolor targets written by any shadow program. */
 	public final List<String> shadowTargets;
 	public final List<ColorTargetState> shadowTargetStates;
+	/** The render pass layouts of the gbuffers and shadow passes (their targets, then depth); our pipelines are built for their subpass. */
+	public final RenderPassLayout layout, shadowLayout;
 	private final Map<RenderPipeline, FrontendRenderPipeline>[] byContext;
 	private final List<FrontendRenderPipeline> all = new ArrayList<>();
 
@@ -95,12 +92,14 @@ public final class GbufferPipelines {
 		shadowTargets = outputUnion(dim, "shadow", "shadowcolor");
 		Map<String, GpuFormat> formats = new HashMap<>();
 		for (var t : dim.targets()) if (targets.contains(t.name()) || shadowTargets.contains(t.name())) formats.put(t.name(), Formats.gpu(t.format()));
-		Map<String, List<String>> outputs = new TreeMap<>();
-		for (var e : dim.programs().entrySet())
-			if (e.getValue().kind().equals("gbuffers")) outputs.put(e.getKey(), e.getValue().outputs().stream().map(Manifest.Output::target).toList());
-		groups = partition(outputs, com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().limits().maxColorAttachments(), programGroup);
-		groupStates = groups.stream().map(g -> g.stream().map(t -> new ColorTargetState(Optional.empty(), formats.get(t), ColorTargetState.WRITE_ALL)).toList()).toList();
-		shadowTargetStates = shadowTargets.stream().map(t -> new ColorTargetState(Optional.empty(), formats.get(t), ColorTargetState.WRITE_ALL)).toList();
+		// one pass per phase with every target (26.3's mid-pass attachment group switch is gone); GL guarantees packs 8 draw buffers
+		int max = Math.min(ctx.limits().maxColorAttachments(), dev.emrion.shaders.mod.vk.RawPass.MAX_COLOR_ATTACHMENTS);
+		if (targets.size() > max || shadowTargets.size() > max)
+			throw new IllegalStateException("The pack's gbuffers write " + targets.size() + " targets (shadow " + shadowTargets.size() + "); this device allows " + max + " in one pass");
+		targetStates = targets.stream().map(t -> new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_ALL)).toList();
+		shadowTargetStates = shadowTargets.stream().map(t -> new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_ALL)).toList();
+		layout = layout("emrion gbuffers", targets.stream().map(formats::get).toList());
+		shadowLayout = layout("emrion shadow", shadowTargets.stream().map(formats::get).toList());
 
 		// Iris program name → the pack program that serves it (the converter resolved file fallbacks into fallbackFor).
 		Map<String, String> serving = new HashMap<>();
@@ -146,9 +145,8 @@ public final class GbufferPipelines {
 		try {
 			CompletableFuture.allOf(jobs.values().toArray(CompletableFuture[]::new)).join();
 		} catch (RuntimeException failed) {
-			// the pipelines that did build are never used: release them (MC's pipeline close belongs on the render thread)
-			List<FrontendRenderPipeline> done = jobs.values().stream().filter(j -> j.state() == java.util.concurrent.Future.State.SUCCESS).map(CompletableFuture::join).toList();
-			net.minecraft.client.Minecraft.getInstance().execute(() -> done.forEach(GeometryPipelines::close));
+			// the pipelines that did or still do build are never used: release them (MC's pipeline close belongs on the render thread)
+			jobs.values().forEach(j -> j.thenAccept(f -> dev.emrion.shaders.mod.pack.PackManager.releaseOnRenderThread(() -> GeometryPipelines.close(f))));
 			throw failed;
 		}
 		for (Context c : Context.values()) {
@@ -159,13 +157,15 @@ public final class GbufferPipelines {
 		jobs.forEach((k, j) -> {
 			byKey.put(k, j.join());
 			all.add(j.join());
-			grouped(k, j.join());
 		});
 		// both opaque layers need both variants, else the prepass would draw with a colour-writing pipeline. Sodium's pipelines
-		// are cached statically, so the ones known now are the ones it draws with; a late one gets the plain pipeline on both draws.
-		prepass = byContext[Context.TERRAIN_PREPASS.ordinal()].size() == 2 && byContext[Context.TERRAIN_MAIN.ordinal()].size() == 2;
+		// are cached statically, so the ones known now are the ones it draws with (each layer in several variants: water mask,
+		// vertex format); a late one gets the plain pipeline on both draws.
+		var pre = byContext[Context.TERRAIN_PREPASS.ordinal()].keySet();
+		prepass = pre.equals(byContext[Context.TERRAIN_MAIN.ordinal()].keySet())
+				&& pre.stream().map(p -> GbufferMapping.get(p).program()).distinct().count() == 2;
 		table.sort(Comparator.naturalOrder());
-		EmrionShadersClient.LOG.info("Gbuffers attachments {}; {} pipelines; mapping:\n  {}", groups.size() == 1 ? targets : "in groups " + groups + " " + programGroup,
+		EmrionShadersClient.LOG.info("Gbuffers attachments {}; {} pipelines; mapping:\n  {}", targets,
 				all.size(), String.join("\n  ", table));
 	}
 
@@ -197,7 +197,7 @@ public final class GbufferPipelines {
 			compilingOriginal = true;
 			FrontendRenderPipeline compiled;
 			try {
-				compiled = com.mojang.blaze3d.systems.RenderSystem.getCompiledPipelineNullable(p) instanceof FrontendRenderPipeline x ? x : null;
+				compiled = com.mojang.blaze3d.systems.RenderSystem.getCompiledPipelineNullable(p, net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH.subpass(0)) instanceof FrontendRenderPipeline x ? x : null;
 			} finally {
 				compilingOriginal = false;
 			}
@@ -207,7 +207,6 @@ public final class GbufferPipelines {
 			if (f == null) {
 				byKey.put(r.key(), f = build(r.key(), r.entry(), r.compiled()));
 				all.add(f);
-				grouped(r.key(), f);
 			}
 			EmrionShadersClient.LOG.warn("Gbuffers pipeline built in a frame (not known at pack load): {}", r.line() != null ? r.line() : c + " " + p.getLocation());
 			return f;
@@ -232,16 +231,17 @@ public final class GbufferPipelines {
 
 	private Resolved resolve(Context c, RenderPipeline p, FrontendRenderPipeline raw) {
 		boolean shadow = c == Context.SHADOW;
-		FrontendRenderPipeline compiled = extended(raw);
+		FrontendRenderPipeline compiled = raw;
+		List<@Nullable VertexFormat> formats = extended(p);
 		GbufferMapping.Entry e = GbufferMapping.get(p);
-		List<String> variants = variants(compiled);
-		if (e == null) e = new GbufferMapping.Entry(hasUv0(compiled) ? "gbuffers_textured" : "gbuffers_basic", GbufferMapping.OFF, true);
+		List<String> variants = variants(formats, compiled);
+		if (e == null) e = new GbufferMapping.Entry(hasUv0(formats) ? "gbuffers_textured" : "gbuffers_basic", GbufferMapping.OFF, true);
 		String world = e.program();
 		if (shadow) e = GbufferMapping.shadow(e);
 		if (c == Context.BLOCK_ENTITY) e = GbufferMapping.blockEntity(e);
 		String iris = c == Context.WORLD || c == Context.BLOCK_ENTITY || shadow || terrain(c) ? e.program() : GbufferMapping.handProgram(e);
 		boolean hidden = c == Context.HAND_SOLID && e.translucent() || c == Context.HAND_TRANSLUCENT && !e.translucent();
-		String program = null, variant = null, why = variants.isEmpty() ? "no vertex variant for " + compiled.vertexFormats() : null;
+		String program = null, variant = null, why = variants.isEmpty() ? "no vertex variant for " + formats : null;
 		search:
 		for (String candidate : GbufferMapping.chain(iris)) {
 			String prog = serving.get(candidate);
@@ -269,51 +269,21 @@ public final class GbufferPipelines {
 
 	/** The colour attachments a pass in context {@code c} opens with. */
 	public List<String> targets(Context c) {
-		return c == Context.SHADOW ? shadowTargets : groups.getFirst();
+		return c == Context.SHADOW ? shadowTargets : targets;
 	}
 
-	/** The attachment group of one of our gbuffers pipelines; -1 with a single group (or not ours). */
-	public int group(com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline p) {
-		Integer g = pipelineGroup.get(p);
-		return g == null ? -1 : g;
+	/** The render pass layout a pass in context {@code c} opens with. */
+	public RenderPassLayout layout(Context c) {
+		return c == Context.SHADOW ? shadowLayout : layout;
 	}
 
-	/** Remembers the attachment group of a built gbuffers pipeline (render thread only). */
-	private void grouped(Key k, FrontendRenderPipeline f) {
-		if (groups.size() > 1 && !k.shadow()) pipelineGroup.put(f, group(k));
-	}
-
-	/** Programs that draw nothing (no pack program) use group 0. */
-	private int group(Key k) {
-		return k.program() == null ? 0 : programGroup.get(k.program());
-	}
-
-	/** Splits programs into attachment groups of at most {@code max} targets: one group if it fits, else first fit, most outputs first. */
-	static List<List<String>> partition(Map<String, List<String>> outputs, int max, Map<String, Integer> groupOf) {
-		Comparator<String> byIndex = Comparator.comparingInt(t -> Integer.parseInt(t.replace("colortex", "")));
-		List<java.util.SortedSet<String>> groups = new ArrayList<>();
-		groups.add(new java.util.TreeSet<>(byIndex));
-		outputs.values().forEach(groups.getFirst()::addAll);
-		if (groups.getFirst().size() <= max) {
-			outputs.keySet().forEach(p -> groupOf.put(p, 0));
-			return List.of(List.copyOf(groups.getFirst()));
-		}
-		groups.clear();
-		List<String> order = new ArrayList<>(outputs.keySet());
-		order.sort(Comparator.comparingInt((String p) -> -outputs.get(p).size()).thenComparing(Comparator.naturalOrder()));
-		for (String p : order) {
-			if (outputs.get(p).size() > max) throw new IllegalStateException(p + " writes " + outputs.get(p).size() + " targets; the device allows " + max);
-			int g = 0;
-			for (; g < groups.size(); g++) {
-				var u = new java.util.HashSet<>(groups.get(g));
-				u.addAll(outputs.get(p));
-				if (u.size() <= max) break;
-			}
-			if (g == groups.size()) groups.add(new java.util.TreeSet<>(byIndex));
-			groups.get(g).addAll(outputs.get(p));
-			groupOf.put(p, g);
-		}
-		return groups.stream().map(List::copyOf).toList();
+	/** One subpass: the colour targets, then depth (D32, as depthtex0 and shadowtex0). */
+	private static RenderPassLayout layout(String name, List<GpuFormat> colors) {
+		var b = RenderPassLayout.builder(name);
+		var sub = b.withSubpass(name);
+		for (GpuFormat f : colors) sub.withColorAttachment(b.withAttachment(f));
+		sub.withDepthAttachment(b.withAttachment(PackPipelines.MAIN_DEPTH_FORMAT));
+		return b.build();
 	}
 
 	/** Every target named {@code prefix}N that a program of {@code kind} writes, ordered by N. */
@@ -333,8 +303,7 @@ public final class GbufferPipelines {
 	// ---- variant and set-0 selection -----------------------------------------------------------------------------------
 
 	/** Vertex variants a vanilla pipeline can feed, best first. */
-	static List<String> variants(FrontendRenderPipeline vanilla) {
-		List<VertexFormat> formats = vanilla.vertexFormats();
+	static List<String> variants(List<@Nullable VertexFormat> formats, FrontendRenderPipeline vanilla) {
 		if (set0Order(vanilla).contains("CloudFaces")) return List.of("clouds"); // MC 26.3 clouds: no vertex buffer, pulled from CloudFaces
 		VertexFormat f = formats.isEmpty() ? null : formats.getFirst();
 		if (f == null) return List.of();
@@ -347,26 +316,30 @@ public final class GbufferPipelines {
 				.map(Map.Entry::getKey).toList();
 	}
 
-	/** The vanilla pipeline with the extended formats a pack draws with (Sodium terrain, EMRION_ENTITY, GLYPH). */
-	static FrontendRenderPipeline extended(FrontendRenderPipeline p) {
-		List<VertexFormat> formats = new ArrayList<>(p.vertexFormats());
-		if (formats.isEmpty() || formats.getFirst() == null) return p;
+	/** The vanilla pipeline's vertex formats, with the extended formats a pack draws with (Sodium terrain, EMRION_ENTITY, GLYPH). */
+	static List<@Nullable VertexFormat> extended(RenderPipeline p) {
+		List<@Nullable VertexFormat> formats = new ArrayList<>(p.getVertexFormatBindings());
+		while (!formats.isEmpty() && formats.getLast() == null) formats.removeLast(); // MC 26.4 lists every binding slot
+		if (formats.isEmpty() || formats.getFirst() == null) return formats;
 		VertexFormat f = formats.getFirst();
 		if (f.getElements().stream().anyMatch(e -> e.name().equals("a_LightAndData"))) formats.set(0, EmrionVertexFormats.SODIUM_TERRAIN);
 		else if (f == DefaultVertexFormat.ENTITY) formats.set(0, EmrionVertexFormats.entity());
 		else if (f == DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) formats.set(0, EmrionVertexFormats.GLYPH);
-		else return p;
-		return new FrontendRenderPipeline(p.name(), p.backendRenderPipeline(), formats, p.uniformIndices(), p.uniforms(), p.colorTargetStates(),
-				p.wantsDepthTexture(), p.pushConstantSize());
+		return formats;
 	}
 
-	private static boolean hasUv0(FrontendRenderPipeline p) {
-		return !p.vertexFormats().isEmpty() && p.vertexFormats().getFirst() != null
-				&& p.vertexFormats().getFirst().getElements().stream().anyMatch(e -> e.name().equals("UV0"));
+	private static boolean hasUv0(List<@Nullable VertexFormat> formats) {
+		return !formats.isEmpty() && formats.getFirst() != null && formats.getFirst().getElements().stream().anyMatch(e -> e.name().equals("UV0"));
 	}
 
-	private static List<String> uniformOrder(FrontendRenderPipeline vanilla) {
-		return ((VulkanRenderPipeline) vanilla.backendRenderPipeline()).uniforms().stream().map(BindGroupLayout.UniformDescription::name).toList();
+	/** The vanilla set-0 names by binding (null: a binding MC leaves unused). */
+	private static List<@Nullable String> uniformOrder(FrontendRenderPipeline vanilla) {
+		List<@Nullable String> order = new ArrayList<>();
+		for (var u : ((VulkanRenderPipeline) vanilla.backendRenderPipeline()).uniforms()) {
+			while (order.size() <= u.binding()) order.add(null);
+			order.set(u.binding(), u.name());
+		}
+		return order;
 	}
 
 	/** Samplers a pack stage may read although the vanilla pipeline does not push them; we push them (GeometryPipelines.EXTRA_*). */
@@ -377,7 +350,7 @@ public final class GbufferPipelines {
 
 	/** Set-0 binding order: the vanilla list (Sodium's samplers under our names), then every extra sampler it lacks. */
 	private static List<String> set0Order(FrontendRenderPipeline vanilla) {
-		List<String> order = new ArrayList<>(uniformOrder(vanilla).stream().map(n -> SODIUM_ALIAS.getOrDefault(n, n)).toList());
+		List<@Nullable String> order = new ArrayList<>(uniformOrder(vanilla).stream().map(n -> n == null ? null : SODIUM_ALIAS.getOrDefault(n, n)).toList());
 		for (String x : EXTRA_SAMPLERS) if (!order.contains(x)) order.add(x);
 		return order;
 	}
@@ -435,9 +408,9 @@ public final class GbufferPipelines {
 	private static final java.util.Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
 	/** Vertex inputs the vanilla format lacks get a stride-0 constant instead of garbage; returns whether any was needed. */
-	private static boolean defaultMissingInputs(Key k, byte[] vs, FrontendRenderPipeline vanilla, dev.emrion.shaders.mod.vk.GraphicsPipelineBuilder b) {
+	private static boolean defaultMissingInputs(Key k, byte[] vs, List<@Nullable VertexFormat> formats, dev.emrion.shaders.mod.vk.GraphicsPipelineBuilder b) {
 		java.util.Set<Integer> fed = new java.util.HashSet<>();
-		for (VertexFormat f : vanilla.vertexFormats()) {
+		for (VertexFormat f : formats) {
 			if (f == null) continue;
 			for (VertexFormatElement e : f.getElements()) if (VertexLayouts.inputLocation(e.name()) >= 0) fed.add(VertexLayouts.inputLocation(e.name()));
 		}
@@ -445,7 +418,7 @@ public final class GbufferPipelines {
 				.map(l -> l < VertexLayouts.INPUT_LOCATIONS.size() ? VertexLayouts.INPUT_LOCATIONS.get(l) : "location " + l).toList();
 		if (!missing.isEmpty() && WARNED.add(k.program() + "/" + k.variant() + missing))
 			EmrionShadersClient.LOG.warn("{}[{}] reads vertex inputs {} that {} does not provide; they get constant defaults", k.program(), k.variant(),
-					missing, vanilla.vertexFormats().getFirst());
+					missing, formats.getFirst());
 		boolean any = false;
 		for (String name : missing) {
 			int[] d = GeometryPipelines.DEFAULTS.get(name);
@@ -462,19 +435,22 @@ public final class GbufferPipelines {
 	private FrontendRenderPipeline build(Key k, GbufferMapping.Entry entry, FrontendRenderPipeline vanilla) {
 		var bound = ((VulkanRenderPipeline) vanilla.backendRenderPipeline()).uniforms();
 		List<String> order = set0Order(vanilla);
-		int[] extras = new int[order.size() - bound.size()]; // extra binding i → EXTRA_SAMPLERS index
-		for (int i = 0; i < extras.length; i++) extras[i] = EXTRA_SAMPLERS.indexOf(order.get(bound.size() + i));
-		long set0Layout = GeometryPipelines.set0Layout(ctx, bound, extras.length);
+		int firstExtra = uniformOrder(vanilla).size();
+		int[] extras = new int[order.size() - firstExtra]; // extra binding firstExtra + i → EXTRA_SAMPLERS index
+		for (int i = 0; i < extras.length; i++) extras[i] = EXTRA_SAMPLERS.indexOf(order.get(firstExtra + i));
+		long set0Layout = GeometryPipelines.set0Layout(ctx, bound, firstExtra, extras.length);
+		List<@Nullable VertexFormat> vertexFormats = extended(k.vanilla());
 		boolean sodium = "terrain_sodium".equals(k.variant());
 		long layout = Descriptors.pipelineLayout(ctx, sodium ? Math.max(pushSize, VertexLayouts.SODIUM_PUSH_OFFSET + VertexLayouts.SODIUM_PUSH_SIZE) : pushSize,
 				set0Layout, set1Layout);
-		List<String> attachments = k.shadow() ? shadowTargets : groups.get(group(k));
-		List<ColorTargetState> states = k.shadow() ? shadowTargetStates : groupStates.get(group(k));
+		List<String> attachments = k.shadow() ? shadowTargets : targets;
+		List<ColorTargetState> states = k.shadow() ? shadowTargetStates : targetStates;
+		RenderPassLayout passLayout = k.shadow() ? shadowLayout : this.layout;
 		int n = attachments.size();
 		int[] formats = new int[n], masks = new int[n];
 		Blend[] blends = new Blend[n];
-		for (int i = 0; i < n; i++) formats[i] = VulkanConst.toVk(states.get(i).format());
-		var b = GeometryPipelines.builderFor(k.vanilla(), vanilla);
+		for (int i = 0; i < n; i++) formats[i] = VulkanConst.toVk(passLayout.attachmentFormats().get(i));
+		var b = GeometryPipelines.builderFor(k.vanilla(), vertexFormats).renderPass(ctx.device.renderpassCache().getRenderPass(passLayout), 0);
 		if (k.shadow()) b.cull(VK_CULL_MODE_NONE); // Iris disables backface culling in the shadow pass
 		List<Long> modules = new ArrayList<>();
 		float alphaRef = entry.alphaRef();
@@ -501,7 +477,7 @@ public final class GbufferPipelines {
 					blends[i] = mode != null && mode.mode().equals("vanilla") ? vanillaBlend : PackPipelines.blend(mode);
 				}
 				OutputPatcher.patch(fs, remap);
-				defaults = defaultMissingInputs(k, vs, vanilla, b);
+				defaults = defaultMissingInputs(k, vs, vertexFormats, b);
 				modules.add(ShaderModules.create(ctx, vs));
 				b.stage(VK_SHADER_STAGE_VERTEX_BIT, modules.getLast());
 				var mids = intermediates(p.stages());
@@ -528,7 +504,7 @@ public final class GbufferPipelines {
 				org.lwjgl.vulkan.VK10.vkDestroyDescriptorSetLayout(ctx.vk, set0Layout, null);
 				throw failed;
 			}
-			return GeometryPipelines.wrap(ctx, vanilla, pipeline, layout, set0Layout, states, new GeometryPipelines.Draw(alphaRef, bound.size(), extras, defaults, sodium));
+			return GeometryPipelines.wrap(ctx, vanilla, pipeline, layout, set0Layout, states, passLayout.subpass(0), new GeometryPipelines.Draw(alphaRef, firstExtra, extras, defaults, sodium));
 		} finally {
 			for (long m : modules) ShaderModules.destroy(ctx, m);
 		}

@@ -2,7 +2,6 @@ package dev.emrion.shaders.mod.gui;
 
 import dev.emrion.shaders.mod.pack.PackManager;
 import dev.emrion.shaders.mod.runtime.PackPipelines;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -84,7 +83,7 @@ public final class LoadingHud {
 	}
 
 	/** The HUD layer; each loader module registers it last (on top). */
-	public static void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta) {
+	public static void extractRenderState(GuiGraphicsExtractor g) {
 		if (!Minecraft.getInstance().gui.hud.isHidden()) draw(g);
 	}
 

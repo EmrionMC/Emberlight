@@ -8,7 +8,7 @@ repositories { exclusiveContent { forRepository { maven { name = 'Modrinth'; url
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	// Sodium's Fabric and NeoForge builds share these classes; never bundled (Polyform Shield, docs/SODIUM.md)
-	compileOnly "maven.modrinth:sodium:${sodium_version}"
+	compileOnly findProperty('sodium_jar') ? files(rootProject.file(sodium_jar)) : "maven.modrinth:sodium:${sodium_version}"
 	compileOnly "net.fabricmc:sponge-mixin:${mixin_version}"
 	compileOnly "io.github.llamalad7:mixinextras-common:${mixinextras_version}"
 	implementation project(':converter')

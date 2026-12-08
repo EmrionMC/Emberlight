@@ -1,15 +1,19 @@
 package dev.emrion.shaders.mod.pipeline;
 
-import static net.minecraft.client.renderer.RenderPipelines.*;
-
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.PipelineCache;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import org.jspecify.annotations.Nullable;
 
-/** Vanilla pipeline to Iris gbuffers program, as Iris's IrisPipelines/ShaderKey, with its default alpha test. */
+/**
+ * Vanilla pipeline to Iris gbuffers program, as Iris's IrisPipelines/ShaderKey, with its default alpha test. MC 26.4 builds most
+ * pipelines on demand from a variant; their location ("pipeline/" + kind + "_" + variant) names them.
+ */
 public final class GbufferMapping {
 	private GbufferMapping() {}
 
@@ -17,82 +21,84 @@ public final class GbufferMapping {
 
 	static final float OFF = -1f, NON_ZERO = 0.0001f, ONE_TENTH = 0.1f, HALF = 0.5f;
 
-	private static final Map<RenderPipeline, Entry> MAP = new IdentityHashMap<>();
+	private static final Map<String, Entry> BY_NAME = new java.util.HashMap<>();
 
-	private static void put(String program, float alpha, boolean translucent, RenderPipeline... pipelines) {
-		for (RenderPipeline p : pipelines) MAP.put(p, new Entry(program, alpha, translucent));
+	private static void put(String program, float alpha, boolean translucent, String... names) {
+		for (String n : names) BY_NAME.put(n, new Entry(program, alpha, translucent));
 	}
 
 	static {
-		put("gbuffers_terrain_solid", OFF, false, SOLID_TERRAIN, SOLID_TERRAIN_MULTIDRAW, SOLID_BLOCK);
-		put("gbuffers_terrain_cutout", HALF, false, CUTOUT_TERRAIN, CUTOUT_TERRAIN_MULTIDRAW, CUTOUT_BLOCK);
-		put("gbuffers_water", NON_ZERO, true, TRANSLUCENT_TERRAIN, TRANSLUCENT_TERRAIN_MULTIDRAW);
-		put("gbuffers_block", ONE_TENTH, true, TRANSLUCENT_BLOCK);
-		put("gbuffers_entities", ONE_TENTH, false, ARMOR_CUTOUT_NO_CULL, ARMOR_DECAL_CUTOUT_NO_CULL, ENTITY_CUTOUT_CULL, ENTITY_CUTOUT,
-				ENTITY_CUTOUT_DISSOLVE, ENTITY_CUTOUT_Z_OFFSET, ITEM_CUTOUT, ITEM_CUTOUT_GLINT, ITEM_CUTOUT_GLINT_SPECIAL,
-				ARMOR_CUTOUT_NO_CULL_GLINT, ENERGY_SWIRL, END_CRYSTAL_BEAM);
-		put("gbuffers_entities", OFF, false, ENTITY_SOLID, ENTITY_SOLID_Z_OFFSET_FORWARD, ENTITY_SOLID_GLINT);
-		put("gbuffers_entities_translucent", ONE_TENTH, true, WOLF_ARMOR_CRACKS, ENTITY_TRANSLUCENT, ENTITY_TRANSLUCENT_CULL, ITEM_TRANSLUCENT,
-				ITEM_TRANSLUCENT_GLINT, ITEM_TRANSLUCENT_GLINT_SPECIAL, BREEZE_WIND, BANNER_PATTERN, ENTITY_SHADOW, TEXT, TEXT_GRAYSCALE,
-				TEXT_POLYGON_OFFSET, TEXT_GRAYSCALE_POLYGON_OFFSET, TEXT_SEE_THROUGH, TEXT_GRAYSCALE_SEE_THROUGH);
-		put("gbuffers_spidereyes", NON_ZERO, true, EYES);
-		put("gbuffers_spidereyes", ONE_TENTH, true, ENTITY_TRANSLUCENT_EMISSIVE);
-		put("gbuffers_block", OFF, false, END_PORTAL, END_GATEWAY);
-		put("gbuffers_lightning", OFF, true, LIGHTNING, DRAGON_RAYS);
-		put("gbuffers_beaconbeam", OFF, false, BEACON_BEAM_OPAQUE);
-		put("gbuffers_beaconbeam", OFF, true, BEACON_BEAM_TRANSLUCENT);
-		put("gbuffers_line", OFF, false, LINES, LINES_TRANSLUCENT, LINES_TRANSLUCENT_NO_DEPTH_WRITE, LINES_DEPTH_BIAS, SECONDARY_BLOCK_OUTLINE);
-		put("gbuffers_basic", OFF, false, DEBUG_POINTS, DEBUG_FILLED_BOX, DEBUG_QUADS, DEBUG_TRIANGLE_FAN, WATER_MASK, LEASH);
-		put("gbuffers_skybasic", OFF, false, SKY, STARS);
-		put("gbuffers_skybasic", NON_ZERO, false, SUNRISE_SUNSET);
-		put("gbuffers_skytextured", OFF, false, CELESTIAL, END_SKY);
-		put("gbuffers_particles", ONE_TENTH, false, OPAQUE_PARTICLE);
-		put("gbuffers_particles_translucent", ONE_TENTH, true, TRANSLUCENT_PARTICLE);
-		put("gbuffers_weather", ONE_TENTH, true, WEATHER);
-		put("gbuffers_clouds", ONE_TENTH, true, CLOUDS, FLAT_CLOUDS);
-		put("gbuffers_damagedblock", ONE_TENTH, true, CRUMBLING);
-		put("gbuffers_armor_glint", NON_ZERO, true, GLINT, GlintPass.PIPELINE);
-		put("gbuffers_textured", OFF, true, WORLD_BORDER);
+		put("gbuffers_terrain_solid", OFF, false, "terrain_solid", "block_solid");
+		put("gbuffers_terrain_cutout", HALF, false, "terrain_cutout", "block_cutout");
+		put("gbuffers_water", NON_ZERO, true, "terrain_translucent");
+		put("gbuffers_block", ONE_TENTH, true, "block_translucent");
+		put("gbuffers_entities", ONE_TENTH, false, "entity_cutout", "entity_cutout_cull", "entity_cutout_dissolve", "entity_armor_cutout_no_cull",
+				"entity_armor_cutout_no_cull_glint", "entity_armor_decal_cutout_no_cull", "entity_end_crystal_beam", "entity_energy_swirl",
+				"item_cutout", "item_cutout_glint", "item_cutout_glint_special");
+		put("gbuffers_entities", OFF, false, "entity_solid", "entity_solid_glint");
+		put("gbuffers_entities_translucent", ONE_TENTH, true, "entity_wolf_armor_cracks", "entity_translucent", "entity_translucent_cull",
+				"item_translucent", "item_translucent_glint", "item_translucent_glint_special", "entity_breeze_wind", "entity_banner_pattern",
+				"entity_shadow", "text_world", "text_world_grayscale", "text_world_see_through", "text_world_polygon_offset",
+				"text_world_grayscale_polygon_offset", "text_world_grayscale_see_through");
+		put("gbuffers_spidereyes", NON_ZERO, true, "entity_eyes");
+		put("gbuffers_spidereyes", ONE_TENTH, true, "entity_translucent_emissive");
+		put("gbuffers_block", OFF, false, "end_portal", "end_gateway");
+		put("gbuffers_lightning", OFF, true, "additive_visual_effect__quads", "additive_visual_effect__triangles");
+		put("gbuffers_beaconbeam", OFF, false, "beacon_beam__opaque");
+		put("gbuffers_beaconbeam", OFF, true, "beacon_beam__translucent");
+		put("gbuffers_line", OFF, false, "lines_solid", "lines_solid_with_depth_bias", "lines_translucent", "lines_translucent_no_depth_write");
+		put("gbuffers_basic", OFF, false, "leash");
+		put("gbuffers_skybasic", OFF, false, "sky_disc", "sky_occluder", "stars");
+		put("gbuffers_skybasic", NON_ZERO, false, "sunrise_sunset");
+		put("gbuffers_skytextured", OFF, false, "celestial", "end_sky");
+		put("gbuffers_particles", ONE_TENTH, false, "particles_opaque");
+		put("gbuffers_particles_translucent", ONE_TENTH, true, "particles_translucent");
+		put("gbuffers_weather", ONE_TENTH, true, "particles_weather");
+		put("gbuffers_clouds", ONE_TENTH, true, "clouds", "clouds_flat");
+		put("gbuffers_damagedblock", ONE_TENTH, true, "crumbling");
+		put("gbuffers_armor_glint", NON_ZERO, true, "glint", "emberlight/pipeline/entity_glint");
+		put("gbuffers_textured", OFF, true, "world_border");
 	}
 
-	/** Never drawn inside a world phase: GUI, post, OIT, blits. No gbuffers pipeline is built for them. */
-	private static final Set<RenderPipeline> NOT_WORLD = Set.of(OIT_WATER_MASK, GUI_TEXT, GUI_TEXT_GRAYSCALE, GUI, GUI_INVERT,
-			GUI_TEXT_HIGHLIGHT, GUI_TEXTURED, GUI_TEXTURED_PREMULTIPLIED_ALPHA, BLOCK_SCREEN_EFFECT, FIRE_SCREEN_EFFECT,
-			GUI_OPAQUE_TEXTURED_BACKGROUND, GUI_NAUSEA_OVERLAY, VIGNETTE, CROSSHAIR, MOJANG_LOGO, ENTITY_OUTLINE_BLIT, TRACY_BLIT, PANORAMA,
-			OUTLINE_CULL, OUTLINE_NO_CULL, LIGHTMAP, ANIMATE_SPRITE_BLIT, ANIMATE_SPRITE_INTERPOLATE, BLIT_DEPTH_BOUNDS, OIT_DEPTH_BOUNDS_CULL,
-			BLIT_DEPTH_DURING_DEPTH_BOUNDS, BLIT_DEPTH, OIT_COMPOSITE, INTEGRATE_DEPTH);
+	/** {@code pipeline/terrain_solid_multi_draw} → {@code terrain_solid}: the table name of a location (terrain carries option suffixes). */
+	static String name(RenderPipeline p) {
+		String path = p.getLocation().getPath();
+		String n = path.startsWith("pipeline/") ? path.substring("pipeline/".length()) : path;
+		if (n.startsWith("terrain_")) {
+			int end = n.indexOf('_', "terrain_".length());
+			return end < 0 ? n : n.substring(0, end);
+		}
+		return n.startsWith("debug_primitive_") ? "debug_primitive" : n;
+	}
 
 	/**
-	 * MC's chunk pipelines: Sodium draws the chunks with its own (named after these, see {@link #get}), so none is built for them.
-	 * WIREFRAME draws MC's chunk buffers too, which stay empty under Sodium.
+	 * Drawn outside the world phases (GUI, post, blits, OIT and the passes MC opens on its own), or a chunk pipeline (Sodium draws
+	 * the chunks with its own, named after these): no gbuffers pipeline is built for them.
 	 */
-	private static final Set<RenderPipeline> CHUNKS = Set.of(SOLID_TERRAIN, SOLID_TERRAIN_MULTIDRAW, CUTOUT_TERRAIN, CUTOUT_TERRAIN_MULTIDRAW,
-			TRANSLUCENT_TERRAIN, TRANSLUCENT_TERRAIN_MULTIDRAW, WIREFRAME, WIREFRAME_MULTIDRAW);
+	private static boolean notWorld(RenderPipeline p) {
+		String n = name(p);
+		return n.startsWith("gui_") || n.startsWith("text_gui") || n.startsWith("oit_") || n.endsWith("_gui") || n.startsWith("terrain_")
+				|| Set.of("screen_effect", "entity_outline_blit", "tracy_blit", "panorama", "outline_cull", "outline_no_cull", "lightmap",
+						"animate_sprite_blit", "animate_sprite_interpolate", "blit_depth_bounds", "blit_sky", "blit_clouds", "integrate_depth",
+						"water_mask").contains(n);
+	}
 
-	/** Every vanilla pipeline that may draw in a world phase (all RenderPipelines constants minus GUI/post and chunks). */
+	/** Every vanilla pipeline that may draw in a world phase: MC's precompile lists minus GUI/post/OIT and chunks, plus our glint pipeline. */
 	public static List<RenderPipeline> worldPipelines() {
-		List<RenderPipeline> out = new ArrayList<>();
-		for (var f : net.minecraft.client.renderer.RenderPipelines.class.getFields()) {
-			if (f.getType() != RenderPipeline.class) continue;
-			try {
-				RenderPipeline p = (RenderPipeline) f.get(null);
+		var context = dev.emrion.shaders.mod.mixin.ShaderManagerAccessor.emrion$compilationContext();
+		List<RenderPipeline> out = new ArrayList<>(Stream.concat(RenderPipelines.staticPipelinesToPrecompile(), RenderPipelines.dynamicPipelinesToPrecompile(context))
+				.map(PipelineCache.Key::pipeline).distinct()
 				// points: pack vertex shaders never write gl_PointSize, which a POINT_LIST pipeline needs (VUID-...-topology-08773)
-				if (!NOT_WORLD.contains(p) && !CHUNKS.contains(p) && !out.contains(p) && p.getPrimitiveTopology() != com.mojang.renderpearl.api.pipeline.PrimitiveTopology.POINTS) out.add(p);
-			} catch (IllegalAccessException e) {
-				throw new IllegalStateException(e);
-			}
-		}
+				.filter(p -> !notWorld(p) && p.getPrimitiveTopology() != com.mojang.renderpearl.api.pipeline.PrimitiveTopology.POINTS).toList());
 		out.add(GlintPass.PIPELINE);
 		return out;
 	}
 
 	/** null for a pipeline the table does not know (it falls back to gbuffers_textured/basic by vertex format, logged once). */
-	public static Entry get(RenderPipeline p) {
-		Entry e = MAP.get(p);
-		if (e != null || !p.getLocation().getNamespace().equals("sodium")) return e;
-		// Sodium names its terrain pipelines after the vanilla ones (sodium:pipeline/solid_terrain → minecraft:pipeline/solid_terrain)
-		for (var v : MAP.entrySet()) if (v.getKey().getLocation().getPath().equals(p.getLocation().getPath())) return v.getValue();
-		return null;
+	public static @Nullable Entry get(RenderPipeline p) {
+		String n = name(p);
+		if (n.equals("debug_primitive")) return new Entry("gbuffers_basic", OFF, false);
+		return n.startsWith("oit_") ? null : BY_NAME.get(n);
 	}
 
 	/** In the hand phases, entity-like programs become gbuffers_hand / gbuffers_hand_water. */

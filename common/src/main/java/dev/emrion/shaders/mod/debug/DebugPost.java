@@ -91,7 +91,7 @@ public final class DebugPost {
 		vkCmdDispatch(cb, PATTERN_SIZE / 8, PATTERN_SIZE / 8, 1);
 		Barriers.storageToRead(cb);
 
-		RawPass.begin(cb, w, h, intermediate.view);
+		RawPass.begin(cb, copyPipeline, w, h, intermediate.view);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, copyPipeline);
 		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, gfxLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, mainView, pattern.view);
 		vkCmdDraw(cb, 3, 1, 0, 0);
@@ -99,7 +99,7 @@ public final class DebugPost {
 		Barriers.colorToSampled(cb);
 		Barriers.sampledToColor(cb);
 
-		RawPass.begin(cb, w, h, mainView);
+		RawPass.begin(cb, tintPipeline, w, h, mainView);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, tintPipeline);
 		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, gfxLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, intermediate.view, pattern.view);
 		vkCmdDraw(cb, 3, 1, 0, 0);

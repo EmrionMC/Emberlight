@@ -1,7 +1,7 @@
 package dev.emrion.shaders.mod.vertex;
 
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.emrion.shaders.mod.EmrionShadersClient;
 import net.minecraft.client.Minecraft;
 

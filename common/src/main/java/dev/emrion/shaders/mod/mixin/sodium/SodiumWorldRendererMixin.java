@@ -21,8 +21,8 @@ public abstract class SodiumWorldRendererMixin {
 	@org.spongepowered.asm.mixin.Shadow
 	public abstract void renderLayer(net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices matrices,
 			net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass pass, double x, double y, double z,
-			net.caffeinemc.mods.sodium.client.util.FogParameters fogParameters, com.mojang.renderpearl.api.textures.GpuSampler terrainSampler,
-			com.mojang.renderpearl.api.commands.RenderPass renderPass, net.minecraft.client.renderer.oit.@org.jspecify.annotations.Nullable OitStage stage);
+			net.caffeinemc.mods.sodium.client.util.FogParameters fogParameters, com.mojang.renderpearl.api.commands.RenderPass renderPass,
+			net.minecraft.client.renderer.oit.@org.jspecify.annotations.Nullable OitStage stage, boolean useWaterMask);
 
 	@org.spongepowered.asm.mixin.Shadow
 	private net.caffeinemc.mods.sodium.client.util.FogParameters lastFogParameters;
@@ -35,8 +35,7 @@ public abstract class SodiumWorldRendererMixin {
 	@Inject(method = "drawChunkLayer", at = @At("HEAD"), cancellable = true)
 	private void emrion$prepass(com.mojang.renderpearl.api.commands.RenderPass pass, net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup group,
 			net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices matrices, double x, double y, double z,
-			com.mojang.renderpearl.api.textures.GpuSampler terrainSampler, net.minecraft.client.renderer.oit.@org.jspecify.annotations.Nullable OitStage stage,
-			CallbackInfo ci) {
+			net.minecraft.client.renderer.oit.@org.jspecify.annotations.Nullable OitStage stage, boolean useWaterMask, CallbackInfo ci) {
 		var e = dev.emrion.shaders.mod.pack.PackManager.levelExecutor();
 		if (group != net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup.OPAQUE || e == null || e.context() != GbufferPipelines.Context.WORLD
 				|| !e.pipelines().gbuffers.prepass) return;
@@ -46,12 +45,12 @@ public abstract class SodiumWorldRendererMixin {
 		ci.cancel(); // Sodium's drawChunkLayer(OPAQUE) is exactly these two renderLayer calls
 		try {
 			GbufferPipelines.terrainMode = GbufferPipelines.Context.TERRAIN_PREPASS;
-			renderLayer(matrices, DefaultTerrainRenderPasses.SOLID, x, y, z, lastFogParameters, terrainSampler, pass, stage);
-			renderLayer(matrices, DefaultTerrainRenderPasses.CUTOUT, x, y, z, lastFogParameters, terrainSampler, pass, stage);
+			renderLayer(matrices, DefaultTerrainRenderPasses.SOLID, x, y, z, lastFogParameters, pass, stage, useWaterMask);
+			renderLayer(matrices, DefaultTerrainRenderPasses.CUTOUT, x, y, z, lastFogParameters, pass, stage, useWaterMask);
 			dev.emrion.shaders.mod.pipeline.TerrainPrepass.main();
 			GbufferPipelines.terrainMode = GbufferPipelines.Context.TERRAIN_MAIN;
-			renderLayer(matrices, DefaultTerrainRenderPasses.SOLID, x, y, z, lastFogParameters, terrainSampler, pass, stage);
-			renderLayer(matrices, DefaultTerrainRenderPasses.CUTOUT, x, y, z, lastFogParameters, terrainSampler, pass, stage);
+			renderLayer(matrices, DefaultTerrainRenderPasses.SOLID, x, y, z, lastFogParameters, pass, stage, useWaterMask);
+			renderLayer(matrices, DefaultTerrainRenderPasses.CUTOUT, x, y, z, lastFogParameters, pass, stage, useWaterMask);
 		} finally {
 			GbufferPipelines.terrainMode = null;
 			dev.emrion.shaders.mod.pipeline.TerrainPrepass.end();

@@ -519,7 +519,7 @@ public final class RtEntities {
 					| VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, "rt entity vertices");
 		}
 		long base = verts[slot].mapped, baseAddr = verts[slot].address();
-		GpuTexture blocks = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTexture();
+		GpuTexture blocks = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView().texture();
 		placeTextures(cb, blocks);
 		seen.clear();
 		work.clear();

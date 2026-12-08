@@ -92,7 +92,7 @@ public abstract class EmberScreen extends Screen {
 			fx += bw + GAP;
 			addRenderableWidget(t);
 		}
-		scroll = Mth.clamp(scroll, 0, maxScroll());
+		scroll = Math.clamp(scroll, 0, maxScroll());
 		layout();
 		if (restoreFocus >= 0 && restoreFocus < body.size()) setFocused(body.get(restoreFocus));
 		restoreFocus = -1;
@@ -210,13 +210,13 @@ public abstract class EmberScreen extends Screen {
 	}
 
 	private void scrollTo(int s) {
-		scroll = Mth.clamp(s, 0, maxScroll());
+		scroll = Math.clamp(s, 0, maxScroll());
 		layout();
 	}
 
 	@Override
 	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-		int s = Mth.clamp(scroll - (int) (scrollY * 24), 0, maxScroll());
+		int s = Math.clamp(scroll - (int) (scrollY * 24), 0, maxScroll());
 		if (s == scroll) return super.mouseScrolled(x, y, scrollX, scrollY);
 		scrollTo(s);
 		return true;
@@ -242,15 +242,15 @@ public abstract class EmberScreen extends Screen {
 
 	/** Flat warm shade instead of the blur, so a shader pack's look stays visible behind the page. */
 	@Override
-	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-		if (minecraft.level == null) super.extractBackground(g, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor g) {
+		if (minecraft.level == null) super.extractBackground(g);
 		g.fill(0, 0, width, height, SHADE);
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
 		layout(); // the footer height (and with it the view) can change from frame to frame
-		scroll = Mth.clamp(scroll, 0, maxScroll());
+		scroll = Math.clamp(scroll, 0, maxScroll());
 		// header
 		g.fill(0, 0, width, HEADER, BAR);
 		g.fill(0, HEADER, width, HEADER + 1, LINE);
@@ -281,7 +281,7 @@ public abstract class EmberScreen extends Screen {
 			if (y < bottom && y + 40 > top) d.drawer.draw(g, left, y, inner);
 		}
 		for (AbstractWidget w : body)
-			if (w.getBottom() > top && w.getY() < bottom) w.extractRenderState(g, mouseX, mouseY, partialTick);
+			if (w.getBottom() > top && w.getY() < bottom) w.extractRenderState(g);
 		g.disableScissor();
 		if (maxScroll() > 0) {
 			int track = bottom - top, thumb = Math.max(12, track * track / (track + maxScroll()));
@@ -298,7 +298,7 @@ public abstract class EmberScreen extends Screen {
 			g.centeredText(font, l, width / 2, ly, DIM);
 			ly += 10;
 		}
-		super.extractRenderState(g, mouseX, mouseY, partialTick); // footer buttons
+		super.extractRenderState(g); // footer buttons
 	}
 
 	/** {@code c} cut to {@code w} px with an ellipsis. */
@@ -467,10 +467,10 @@ public abstract class EmberScreen extends Screen {
 		}
 
 		@Override
-		protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+		protected void extractContents(GuiGraphicsExtractor g) {
 			Font font = owner.font;
 			if (button) {
-				boolean hot = active && isHoveredOrFocused();
+				boolean hot = active && (isHovered() || isFocused());
 				int x = getX(), y = getY();
 				if (primary) {
 					g.fill(x, y, x + width, y + height, !active ? 0xFF3A2418 : hot ? PRIMARY_HOT : PRIMARY);

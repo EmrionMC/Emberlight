@@ -20,3 +20,4 @@ mod/tools/testworld/torch_hall.schem
 __pycache__/
 neoforge/run/
 neoforge/run-mods/
+/libs/

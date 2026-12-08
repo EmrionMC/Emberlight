@@ -3,7 +3,6 @@ package dev.emrion.shaders.mod.mixin.sodium;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import dev.emrion.shaders.mod.compat.sodium.BandedBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.context.DrawContext;
@@ -50,8 +49,8 @@ public abstract class DefaultChunkRendererMixin {
 
 	@Shadow
 	public abstract void render(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform camera,
-			FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuSampler terrainSampler, GpuBufferSlice uniformData,
-			GpuBuffer sectionTimeInfo, @Nullable OitStage stage);
+			FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuBufferSlice uniformData,
+			GpuBuffer sectionTimeInfo, @Nullable OitStage stage, boolean hasWaterMask);
 
 	@Unique
 	private static int emrion$band(int dx, int dy, int dz) {
@@ -98,8 +97,8 @@ public abstract class DefaultChunkRendererMixin {
 	/** Opaque passes: one render per band, each drawing that band's sub-range of every region. */
 	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
 	private void emrion$renderBands(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform camera,
-			FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuSampler terrainSampler, GpuBufferSlice uniformData,
-			GpuBuffer sectionTimeInfo, @Nullable OitStage stage, CallbackInfo ci) {
+			FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuBufferSlice uniformData,
+			GpuBuffer sectionTimeInfo, @Nullable OitStage stage, boolean hasWaterMask, CallbackInfo ci) {
 		if (!BANDS || renderPass.isTranslucent() || emrion$band >= 0) return;
 		// bands with a command in some region past band 0; with none (only near sections, or batches not filled in bands: the
 		// indirect or OpenGL backend) Sodium's own single render draws everything
@@ -116,7 +115,7 @@ public abstract class DefaultChunkRendererMixin {
 		ci.cancel();
 		try {
 			for (emrion$band = 0; emrion$band < BAND_COUNT; emrion$band++)
-				if ((used >>> emrion$band & 1) != 0) render(matrices, renderLists, renderPass, camera, parameters, indexedRenderingEnabled, pass, terrainSampler, uniformData, sectionTimeInfo, stage);
+				if ((used >>> emrion$band & 1) != 0) render(matrices, renderLists, renderPass, camera, parameters, indexedRenderingEnabled, pass, uniformData, sectionTimeInfo, stage, hasWaterMask);
 		} finally {
 			emrion$band = -1;
 		}

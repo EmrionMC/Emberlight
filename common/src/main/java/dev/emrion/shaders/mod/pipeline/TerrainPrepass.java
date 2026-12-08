@@ -54,7 +54,7 @@ public final class TerrainPrepass {
 	public static boolean begin(@org.jspecify.annotations.Nullable VkCommandBuffer commandBuffer) {
 		// TerrainStats has its own pipeline-statistics queries open then (one active query per type)
 		// with attachment groups a pipeline bind may end the rendering instance, and a query must not span that
-		if (commandBuffer == null || unsupported || dev.emrion.shaders.mod.debug.TerrainStats.ENABLED || dev.emrion.shaders.mod.runtime.GeometryHooks.attachmentGroups
+		if (commandBuffer == null || unsupported || dev.emrion.shaders.mod.debug.TerrainStats.ENABLED
 				|| "false".equals(System.getProperty("emrion.perf.prepassAdaptive"))) return true;
 		if (decided) return decision; // a second opaque pass this frame: the same choice, no new measurement
 		decided = true;

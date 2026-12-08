@@ -93,7 +93,7 @@ public final class RtDebugView {
 		var cs = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
 		Matrix4f invViewProj = new Matrix4f(CapturedProjection.LEVEL).mul(cs.viewRotationMatrix).invert();
 		long mainView = ((VulkanGpuTextureView) main.getColorTextureView()).vkImageView();
-		long atlasView = ((VulkanGpuTextureView) Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView()).vkImageView();
+		long atlasView = ((VulkanGpuTextureView) Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView()).vkImageView();
 		long nearest = ((VulkanGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)).vkSampler();
 
 		VkCommandBuffer cb = RawCommands.begin(ctx);
@@ -117,7 +117,7 @@ public final class RtDebugView {
 		}
 		vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
 		Barriers.storageToRead(cb);
-		RawPass.begin(cb, w, h, mainView);
+		RawPass.begin(cb, copyPipeline, w, h, mainView);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, copyPipeline);
 		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, copyLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nearest, image.view);
 		vkCmdDraw(cb, 3, 1, 0, 0);

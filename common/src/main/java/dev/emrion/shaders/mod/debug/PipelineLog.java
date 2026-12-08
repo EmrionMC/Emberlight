@@ -2,8 +2,8 @@ package dev.emrion.shaders.mod.debug;
 
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import dev.emrion.shaders.mod.EmrionShadersClient;
@@ -24,8 +24,8 @@ public final class PipelineLog {
 		if (!(compiled instanceof FrontendRenderPipeline f) || !SEEN.add(pipeline)) return;
 		// Bound order (= set-0 binding index) is the backend's list; the frontend record lists every declared uniform.
 		String uniforms = ((VulkanRenderPipeline) f.backendRenderPipeline()).uniforms().stream().map(u -> u.name() + ":" + u.type()).collect(Collectors.joining(", "));
-		String vertex = f.vertexFormats().stream().filter(Objects::nonNull).map(VertexFormat::toString).collect(Collectors.joining(" + "));
-		String targets = f.colorTargetStates().stream().map(t -> t == null ? "-" : t.format() + (t.blendFunction().isPresent() ? "+blend" : ""))
+		String vertex = pipeline.getVertexFormatBindings().stream().filter(Objects::nonNull).map(VertexFormat::toString).collect(Collectors.joining(" + "));
+		String targets = f.colorTargetStates().stream().map(t -> t == null ? "-" : t.blendFunction().isPresent() ? "blend" : "opaque")
 				.collect(Collectors.joining(","));
 		EmrionShadersClient.LOG.info("Pipeline {} set0=[{}] vertex=[{}] push={} targets=[{}] depth={}", pipeline.getLocation(), uniforms, vertex,
 				f.pushConstantSize(), targets, pipeline.getDepthStencilState() != null);

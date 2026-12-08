@@ -135,7 +135,7 @@ public final class MotionVectors {
 			toPrev.get(0, pc);
 			toPrevSky.get(64, pc);
 			pc.putFloat(128, projection.m00()).putFloat(132, projection.m11()).putFloat(136, projection.m22()).putFloat(140, projection.m32());
-			float eta = Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == FogType.WATER ? 1.333f : 1f / 1.333f;
+			float eta = Minecraft.getInstance().gameRenderer.mainCamera().getFogType() == FogType.WATER ? 1.333f : 1f / 1.333f;
 			pc.putFloat(144, Upscaling.ndcJitterX()).putFloat(148, Upscaling.ndcJitterY()); // as the object pass: same pixels as the gbuffers
 			pc.putFloat(152, distanceView != 0 ? 1f : 0f);
 			pc.putFloat(156, refraction ? eta : 0f);
@@ -173,7 +173,7 @@ public final class MotionVectors {
 		}
 		MemoryUtil.memFloatBuffer(buf.mapped, n * 8).put(ObjectMotion.out, 0, n * 8);
 		memory(cb, COMPUTE, STORAGE_WRITE, COLOR_OUT, COLOR_READ | COLOR_WRITE); // loadOp LOAD reads the camera motion
-		RawPass.begin(cb, width, height, image.view);
+		RawPass.begin(cb, objPipeline, width, height, image.view);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, objPipeline);
 		RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, objLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, depthView, behindView, compositionView);
 		try (MemoryStack stack = MemoryStack.stackPush()) {

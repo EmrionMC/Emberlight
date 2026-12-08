@@ -1,6 +1,6 @@
 package dev.emrion.shaders.mod.mixin.sodium;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.emrion.shaders.mod.vertex.ExtendedBufferBuilder;
 import org.lwjgl.system.MemoryStack;
 import org.spongepowered.asm.mixin.Mixin;

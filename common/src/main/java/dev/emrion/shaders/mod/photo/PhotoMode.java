@@ -211,7 +211,8 @@ public final class PhotoMode {
 		issued++;
 		int gen = generation, w = srcW, h = srcH;
 		GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Emberlight photo sample", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, (long) w * h * 4);
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(tex, buffer, 0L, () -> {
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(tex, buffer, 0L, 0);
+		RenderSystem.queueFencedTask(() -> {
 			try (GpuBufferSlice.MappedView read = buffer.map(true, false)) {
 				float[] a = acc;
 				if (gen == generation && a != null) {
@@ -221,7 +222,7 @@ public final class PhotoMode {
 			} finally {
 				buffer.close();
 			}
-		}, 0);
+		});
 	}
 
 	/** Adds one RGBA8 frame (bottom row first, as MC's Screenshot reads it) in linear light, box-filtered down by {@code s}. */

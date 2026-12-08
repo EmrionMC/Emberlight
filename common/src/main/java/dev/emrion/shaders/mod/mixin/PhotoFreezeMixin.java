@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.emrion.shaders.mod.photo.PhotoMode;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.TextureManager;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -30,8 +29,8 @@ public class PhotoFreezeMixin {
 		deltaTracker.updatePauseState(true);
 	}
 
-	@WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureManager;tick()V"))
-	private void emrion$photoTextures(TextureManager textures, Operation<Void> original) {
+	@WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/model/sprite/AtlasManager;tick()V"))
+	private void emrion$photoTextures(net.minecraft.client.resources.model.sprite.AtlasManager textures, Operation<Void> original) {
 		if (!PhotoMode.frozen()) original.call(textures);
 	}
 }

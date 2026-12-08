@@ -4,7 +4,7 @@ import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import dev.emrion.shaders.format.Manifest;
 import dev.emrion.shaders.mod.pipeline.GbufferPipelines;
@@ -40,6 +40,8 @@ public final class PackPipelines {
 
 	// not final: a constructor that fails half-way releases what it built (handles still 0 are skipped by vkDestroy*)
 	public long setLayout, emptySetLayout, layout;
+	/** Bytes of the pack's push constants (EmrionDraw) in {@link #layout}; 0: none. */
+	public int pushSize;
 	/** Push-descriptor layout (one combined image sampler at set 0 binding 0) for the helper passes. */
 	public long helperSetLayout, helperLayout;
 	/** Compute clears of unsigned-integer storage images (push descriptor: one storage image; push constant: the value). */
@@ -80,7 +82,7 @@ public final class PackPipelines {
 		try {
 			build(cacheDir, manifest, dim, vanilla);
 		} catch (RuntimeException | Error failed) {
-			net.minecraft.client.Minecraft.getInstance().execute(this::destroyLater);
+			dev.emrion.shaders.mod.pack.PackManager.releaseOnRenderThread(this::destroyLater);
 			throw failed;
 		}
 		ctx.pipelineCache().save();
@@ -94,7 +96,8 @@ public final class PackPipelines {
 		setLayout = set1.build(ctx, false);
 		emptySetLayout = new Descriptors.LayoutBuilder().build(ctx, false);
 		var push = manifest.uniforms().pushConstants();
-		layout = Descriptors.pipelineLayout(ctx, push == null ? 0 : push.size(), emptySetLayout, setLayout);
+		pushSize = push == null ? 0 : push.size();
+		layout = Descriptors.pipelineLayout(ctx, pushSize, emptySetLayout, setLayout);
 		helperSetLayout = new Descriptors.LayoutBuilder().add(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT).build(ctx, true);
 		helperLayout = Descriptors.pipelineLayout(ctx, 8, helperSetLayout); // emrion_depth_export's scale
 		clearSetLayout = new Descriptors.LayoutBuilder().add(0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT).build(ctx, true);

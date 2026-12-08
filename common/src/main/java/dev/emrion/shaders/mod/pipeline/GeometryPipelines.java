@@ -2,15 +2,16 @@ package dev.emrion.shaders.mod.pipeline;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
@@ -24,9 +25,6 @@ import dev.emrion.shaders.mod.vk.GraphicsPipelineBuilder;
 import dev.emrion.shaders.mod.vk.VulkanContext;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.List;
@@ -37,12 +35,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.vulkan.KHRPushDescriptor;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkDescriptorImageInfo;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
 
-/** Raw geometry pipelines MC draws with unchanged: same vertex formats and set-0 push descriptors, plus our set 1 and EmrionDraw push constants. */
+/** Raw geometry pipelines MC draws with unchanged: same vertex formats and set-0 descriptors (plus our extra samplers), our set 1 and EmrionDraw push constants. */
 public final class GeometryPipelines {
 	private GeometryPipelines() {}
 
@@ -73,29 +71,6 @@ public final class GeometryPipelines {
 	private static final int PBR = 3;
 
 	private static final Map<VulkanRenderPipeline, Draw> OURS = new ConcurrentHashMap<>();
-	/** VulkanRenderPipeline's constructor: vanilla (Fabric) or NeoForge's; looked up so common/ compiles against both. */
-	private static final MethodHandle NEW_BACKEND = backendConstructor();
-
-	private static MethodHandle backendConstructor() {
-		var lookup = MethodHandles.publicLookup();
-		// vanilla: (device, withDepthPipeline, withoutDepthPipeline, pipelineLayout, descriptorSetLayout, shaderModules, uniforms)
-		var vanilla = MethodType.methodType(void.class, VulkanDevice.class, long.class, long.class, long.class, long.class, LongList.class, List.class);
-		try {
-			return lookup.findConstructor(VulkanRenderPipeline.class, vanilla);
-		} catch (NoSuchMethodException e) {
-			// NeoForge puts withStencilPipeline and withDepthStencilPipeline first. shortcut: we build no stencil variants (0),
-			// so a pass with a stencil attachment would bind none; NeoForge enables stencil only when a mod asks for it
-			try {
-				return MethodHandles.insertArguments(lookup.findConstructor(VulkanRenderPipeline.class, vanilla.insertParameterTypes(1, long.class, long.class)), 1, 0L, 0L);
-			} catch (ReflectiveOperationException e2) {
-				e2.addSuppressed(e);
-				throw new ExceptionInInitializerError(e2);
-			}
-		} catch (IllegalAccessException e) {
-			throw new ExceptionInInitializerError(e);
-		}
-	}
-
 	// Render-thread state of the active geometry phase, set by the frame executor.
 	/** Set 1 of the phase's flip state, and the dynamic offsets of EmrionUniforms / EmrionPhase. */
 	public static long set;
@@ -108,7 +83,6 @@ public final class GeometryPipelines {
 	private static @Nullable GpuTexture sampler0;
 	private static VkCommandBuffer boundCb;
 	private static VulkanRenderPipeline bound;
-	private static Draw boundDraw;
 	private static @Nullable Object boundPass;
 	/** EmrionDraw push constants: entityColor, entityId, blockEntityId, currentRenderedItemId, alphaTestRef, atlasSize. */
 	private static final ByteBuffer PUSH = MemoryUtil.memCalloc(40);
@@ -123,15 +97,12 @@ public final class GeometryPipelines {
 		}
 		// MC sets the same pipeline again per draw batch: in the same pass, set 1, push constants and extras are still bound
 		if (pass == boundPass && cb == boundCb && pipeline == bound) {
-			long normals = EXTRA_VIEWS[PBR], specular = EXTRA_VIEWS[PBR + 1];
-			PbrTextures.views(sampler0, EXTRA_VIEWS, PBR); // maps that finished loading since the last bind
-			if (normals != EXTRA_VIEWS[PBR] || specular != EXTRA_VIEWS[PBR + 1]) pushExtras(cb, pipeline.pipelineLayout(), d, PBR);
+			PbrTextures.views(sampler0, EXTRA_VIEWS, PBR); // maps that finished loading since the last bind (MC writes a new set 0 after setPipeline)
 			return;
 		}
 		boundCb = cb;
 		boundPass = pass;
 		bound = pipeline;
-		boundDraw = d;
 		bind(cb, pipeline, d);
 	}
 
@@ -141,7 +112,7 @@ public final class GeometryPipelines {
 	/** Re-binds set 1 of the currently bound pipeline (after the EmrionPhase offset changed for a new renderStage). */
 	public static void rebind() {
 		if (boundCb == null) return;
-		// only the dynamic offsets changed: set 0's push descriptors, the vertex buffer and the push constants stay valid
+		// only the dynamic offsets changed: set 0, the vertex buffer and the push constants stay valid
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			vkCmdBindDescriptorSets(boundCb, VK_PIPELINE_BIND_POINT_GRAPHICS, bound.pipelineLayout(), 1, stack.longs(set), stack.ints(DYNAMIC_OFFSETS));
 		}
@@ -169,7 +140,6 @@ public final class GeometryPipelines {
 			vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipelineLayout(), 1, stack.longs(set), stack.ints(DYNAMIC_OFFSETS));
 		}
 		PbrTextures.views(sampler0, EXTRA_VIEWS, PBR); // maps that finished loading since the last bind
-		if (d.extras.length > 0) pushExtras(cb, pipeline.pipelineLayout(), d, 0);
 		if (d.defaults) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
 				vkCmdBindVertexBuffers(cb, DEFAULTS_BINDING, stack.longs(defaultsBuffer), stack.longs(0));
@@ -195,56 +165,59 @@ public final class GeometryPipelines {
 			PUSH.putInt(32, w).putInt(36, h);
 			vkCmdPushConstants(boundCb, bound.pipelineLayout(), VK_SHADER_STAGE_ALL, 0, PUSH);
 		}
-		long normals = EXTRA_VIEWS[PBR], specular = EXTRA_VIEWS[PBR + 1];
-		PbrTextures.views(texture, EXTRA_VIEWS, PBR);
-		if (normals != EXTRA_VIEWS[PBR] || specular != EXTRA_VIEWS[PBR + 1]) pushExtras(boundCb, bound.pipelineLayout(), boundDraw, PBR);
+		PbrTextures.views(texture, EXTRA_VIEWS, PBR); // MC writes a new set 0 for the changed Sampler0 (writeExtras adds these)
 	}
 
-	/** Pushes the extra samplers of kind >= minKind; MC pushes its own bindings before the draw (push descriptors merge). */
-	private static void pushExtras(VkCommandBuffer cb, long layout, Draw d, int minKind) {
+	/**
+	 * VulkanRenderPass.pushDescriptors, before it binds the set 0 it allocated and wrote for {@code pipeline}: if the pipeline is ours,
+	 * also writes the extra samplers into that set (MC only knows the vanilla bindings).
+	 */
+	public static void writeExtras(VkDevice device, VulkanRenderPipeline pipeline, long descriptorSet) {
+		Draw d = OURS.get(pipeline);
+		if (d == null || d.extras.length == 0) return;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			var writes = VkWriteDescriptorSet.calloc(d.extras.length, stack);
 			for (int i = 0; i < d.extras.length; i++) {
-				if (d.extras[i] < minKind) continue;
 				var info = VkDescriptorImageInfo.calloc(1, stack).imageView(EXTRA_VIEWS[d.extras[i]]).sampler(EXTRA_SAMPLERS[d.extras[i]])
 						.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-				writes.get().sType$Default().dstBinding(d.firstExtra + i).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-						.pImageInfo(info);
+				writes.get(i).sType$Default().dstSet(descriptorSet).dstBinding(d.firstExtra + i).descriptorCount(1)
+						.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info);
 			}
-			if (writes.flip().remaining() > 0) KHRPushDescriptor.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
+			vkUpdateDescriptorSets(device, writes, null);
 		}
 	}
 
-	/** Same push-descriptor layout as MC's backend pipeline (binding = index in its uniforms(), which differs from the frontend list). */
-	public static long set0Layout(VulkanContext ctx, List<BindGroupLayout.UniformDescription> uniforms, int extraSamplers) {
+	/** MC's set-0 layout of the vanilla pipeline (its uniforms at their bindings), plus {@code extraSamplers} samplers from {@code firstExtra} on. */
+	public static long set0Layout(VulkanContext ctx, List<CompiledRenderPipeline.CreateInfo.Uniform> uniforms, int firstExtra, int extraSamplers) {
 		var b = new Descriptors.LayoutBuilder();
-		for (int i = 0; i < uniforms.size(); i++) {
-			int type = switch (uniforms.get(i).type()) {
+		for (var u : uniforms) {
+			int type = switch (u.type()) {
 				case UNIFORM_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 				case COMBINED_IMAGE_SAMPLER -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 				case TEXEL_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
+				case INPUT_ATTACHMENT -> VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			};
-			b.add(i, type, VK_SHADER_STAGE_ALL_GRAPHICS);
+			// MC's own layout: input attachments are fragment-only, everything else vertex + fragment
+			b.add(u.binding(), type, u.type() == com.mojang.renderpearl.api.pipeline.UniformType.INPUT_ATTACHMENT ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_ALL_GRAPHICS);
 		}
-		for (int i = 0; i < extraSamplers; i++) b.add(uniforms.size() + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_ALL_GRAPHICS);
-		return b.build(ctx, true);
+		for (int i = 0; i < extraSamplers; i++) b.add(firstExtra + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_ALL_GRAPHICS);
+		return b.build(ctx, false);
 	}
 
 	/** Wireframe debug view (PackManager.setWireframe): read when pipelines are built; needs fillModeNonSolid. */
 	public static volatile boolean wireframe;
 
 	/** Builder preset from the vanilla pipeline, with depth state converted to our forward-Z (compare mirrored, bias negated). */
-	public static GraphicsPipelineBuilder builderFor(RenderPipeline vanilla, FrontendRenderPipeline compiled) {
-		return builderFor(vanilla, compiled, true);
+	public static GraphicsPipelineBuilder builderFor(RenderPipeline vanilla, List<@Nullable VertexFormat> formats) {
+		return builderFor(vanilla, formats, true);
 	}
 
 	/** {@code forwardZ = false}: keep MC's reverse-Z depth state (for pipelines drawn in MC's own passes). */
-	public static GraphicsPipelineBuilder builderFor(RenderPipeline vanilla, FrontendRenderPipeline compiled, boolean forwardZ) {
+	public static GraphicsPipelineBuilder builderFor(RenderPipeline vanilla, List<@Nullable VertexFormat> formats, boolean forwardZ) {
 		var b = new GraphicsPipelineBuilder()
 				.cull(vanilla.isCull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
 				.polygonMode(wireframe ? VK_POLYGON_MODE_LINE : VulkanConst.toVk(vanilla.getPolygonMode()))
 				.topology(VulkanConst.toVk(vanilla.getPrimitiveTopology()));
-		List<VertexFormat> formats = compiled.vertexFormats();
 		for (int slot = 0; slot < formats.size(); slot++) {
 			VertexFormat f = formats.get(slot);
 			if (f == null) continue;
@@ -291,18 +264,21 @@ public final class GeometryPipelines {
 
 	/** Wraps a raw pipeline so MC draws with it in place of {@code vanilla}; MC destroys pipeline and layouts on close. */
 	public static FrontendRenderPipeline wrap(VulkanContext ctx, FrontendRenderPipeline vanilla, long pipeline, long layout, long set0Layout,
-			List<ColorTargetState> targets, Draw draw) {
+			List<ColorTargetState> targets, RenderPassLayout.Subpass subpass, Draw draw) {
 		var uniforms = ((VulkanRenderPipeline) vanilla.backendRenderPipeline()).uniforms();
-		VulkanRenderPipeline backend;
-		try {
-			backend = (VulkanRenderPipeline) NEW_BACKEND.invoke(ctx.device, pipeline, 0L, layout, set0Layout, (LongList) new LongArrayList(), uniforms);
-		} catch (Throwable e) {
-			throw new IllegalStateException("cannot wrap pipeline " + vanilla.name(), e);
-		}
+		var backend = new VulkanRenderPipeline(ctx.device, pipeline, layout, set0Layout, (LongList) new LongArrayList(), uniforms);
 		OURS.put(backend, draw);
 		NAMES.put(backend, vanilla.name());
-		return new FrontendRenderPipeline("emrion/" + vanilla.name(), backend, vanilla.vertexFormats(), vanilla.uniformIndices(), vanilla.uniforms(),
-				targets, vanilla.wantsDepthTexture(), vanilla.pushConstantSize());
+		return new FrontendRenderPipeline("emrion/" + vanilla.name(), backend, vanilla.usedVertexBufferSlots(), vanilla.uniformIndices(), vanilla.uniforms(),
+				targets, vanilla.wantsDepthTexture(), vanilla.pushConstantSize(), subpass);
+	}
+
+	/** Shutdown, after the packs were destroyed: closes whatever wrapped pipelines are still open, so none outlives the device. */
+	public static void closeLeftovers() {
+		if (!OURS.isEmpty()) dev.emrion.shaders.mod.EmrionShadersClient.LOG.info("Closing {} pack pipelines still open at exit", OURS.size());
+		OURS.keySet().forEach(VulkanRenderPipeline::close);
+		OURS.clear();
+		NAMES.clear();
 	}
 
 	/** Closes a wrapped pipeline (destroyed by MC after the frames in flight) and forgets it. */

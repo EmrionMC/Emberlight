@@ -3,7 +3,7 @@ package dev.emrion.shaders.mod.compat.sodium;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import dev.emrion.shaders.mod.compat.SodiumTerrain;
@@ -359,7 +359,7 @@ public final class SodiumShadow {
 		var renderer = SodiumWorldRenderer.instanceNullable();
 		if (renderer == null) return;
 		var acc = (SodiumWorldRendererAccessor) renderer;
-		if (pipelines.isEmpty()) pipelines = SodiumTerrain.pipelines();
+		if (pipelines.isEmpty()) pipelines = SodiumTerrain.pipelines(false);
 		if (pipelines.size() != PASSES.length) return;
 		var uniforms = acc.emrion$uniforms();
 		CameraTransform camera = new CameraTransform(camX, camY, camZ);
@@ -369,13 +369,15 @@ public final class SodiumShadow {
 			if (tp.isTranslucent() != translucent) continue;
 			boolean local = translucent && sorting;
 			RenderPipeline pipeline = pipelines.get(p);
-			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
 			context.setContext(pass, pipeline);
 			if (!local) pass.setIndexBuffer(quadIndices.getBufferObject(), IndexType.INT);
 			pass.setUniform("u_Globals", uniforms.getUniformBuffer());
 			pass.setUniform("u_SectionTimeInfo", uniforms.getSectionTimeInfo());
 			pass.setUniform("u_LightTex", Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 			pass.setUniform("u_BlockTex", tp.getAtlas(), sampler);
+			// Sodium's pipeline declares the improved-fog sky sampler; our shaders never read it, any texture satisfies MC's set 0
+			pass.setUniform("SkySampler", Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			for (int band = 0; band < (SHADOW_BANDS && !translucent ? BANDS : 1); band++)
 			for (RenderRegion region : DRAWN) { // DRAWN is in order of each region's nearest kept section
 				MultiDrawBatch b = LISTS.get(region).batches[p];

@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Rewrites set-0 bindings in SPIR-V from placeholder indices to the index of that name in the vanilla pipeline's
- * {@code uniforms()} list, which is the binding MC pushes it at.
+ * Rewrites set-0 bindings in SPIR-V from placeholder indices to the index of that name in {@code uniformOrder}, which lists
+ * the names by the binding MC writes them at.
  */
 public final class Set0Patcher {
 	private static final int MAGIC = 0x07230203;

@@ -1,6 +1,6 @@
 package dev.emrion.shaders.mod.compat.sodium;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.emrion.shaders.mod.vertex.EmrionVertexFormats;
 import dev.emrion.shaders.mod.vertex.QuadMath;
 import net.caffeinemc.mods.sodium.api.util.ColorABGR;

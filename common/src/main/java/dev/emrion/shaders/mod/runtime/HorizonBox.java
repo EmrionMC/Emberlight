@@ -9,7 +9,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
@@ -30,7 +30,7 @@ public final class HorizonBox {
 		if (buffer == null || r != radius) rebuild(r);
 		Vector4f fog = new Vector4f(mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.fogData.color);
 		fog.w = 1.0f; // Iris: alpha must be 1
-		pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.SKY));
+		pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.sky(new RenderPipelines.SkyParameters(net.minecraft.client.renderer.SkyRenderer.SkyElement.SKY_DISC)), pass.activeSubpass()));
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(), fog));
 		pass.setVertexBuffer(0, buffer.slice());
 		pass.draw(10, 1, 0, 0);

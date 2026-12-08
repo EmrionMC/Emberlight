@@ -222,7 +222,7 @@ public final class ShaderOptionsScreen extends EmberScreen {
 
 		/** A tile with a thin value track along its bottom edge instead of the stone slider. */
 		@Override
-		public void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+		public void extractWidgetRenderState(GuiGraphicsExtractor g) {
 			refresh(); // a profile or shift-click elsewhere may have moved the value
 			tileFrame(g, this, !session.pending.get(d.name()).equals(d.defaultValue()));
 			tileText(g, font, this, label(d), value(d, session.pending.get(d.name())), null, null, TEXT);

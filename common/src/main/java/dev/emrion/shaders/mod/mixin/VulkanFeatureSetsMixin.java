@@ -22,6 +22,7 @@ public class VulkanFeatureSetsMixin {
 			if (f.startsWith("sparse") && !dev.emrion.shaders.mod.vk.SparseAtlas.FEATURES.contains(f)) continue;
 			cir.getReturnValue().add(new FeatureSet("Emberlight " + f, Set.of(), Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, f))));
 		}
+		cir.getReturnValue().add(dev.emrion.shaders.mod.vk.RawPass.FEATURE_SET);
 		if (dev.emrion.shaders.mod.debug.PipelineStats.ENABLED) cir.getReturnValue().add(dev.emrion.shaders.mod.debug.PipelineStats.FEATURE_SET);
 		cir.getReturnValue().add(dev.emrion.shaders.mod.hdr.Hdr.FEATURE_SET); // VK_EXT_hdr_metadata for HDR output, where the driver has it
 		cir.getReturnValue().add(dev.emrion.shaders.mod.framegen.Reflex.FEATURE_SET);

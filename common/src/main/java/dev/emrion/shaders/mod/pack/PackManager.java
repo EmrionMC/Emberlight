@@ -15,7 +15,8 @@ import dev.emrion.shaders.converter.spirv.ShadercSpirvCompiler;
 import dev.emrion.shaders.format.Manifest;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.PipelineCache;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import dev.emrion.shaders.mod.EmrionShadersClient;
 import dev.emrion.shaders.mod.pbr.PbrAtlases;
@@ -723,11 +724,13 @@ public final class PackManager {
 	/** Compiled vanilla world pipelines, or null while compiling: never block, a blocking compile can deadlock against chunk workers. */
 	private static @Nullable Map<RenderPipeline, FrontendRenderPipeline> vanillaPipelines() {
 		List<RenderPipeline> world = new java.util.ArrayList<>(GbufferMapping.worldPipelines());
-		world.addAll(dev.emrion.shaders.mod.compat.SodiumTerrain.pipelines());
+		world.addAll(dev.emrion.shaders.mod.compat.SodiumTerrain.allPipelines());
 		Map<RenderPipeline, FrontendRenderPipeline> vanilla = new IdentityHashMap<>();
 		var cache = dev.emrion.shaders.mod.mixin.RenderSystemAccessor.emrion$currentPipelineCache();
-		if (cache == null) { // no resources loaded yet: MC's fallback path, compiled on our thread (PipelineCacheMixin)
-			for (RenderPipeline p : world) if (RenderSystem.getCompiledPipelineNullable(p) instanceof FrontendRenderPipeline f) vanilla.put(p, f);
+		// MC 26.4 compiles per render pass subpass; any one gives the uniforms and formats our copies need (they are built for our own layout)
+		var probe = net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH.subpass(0);
+		if (cache == null) { // no resources loaded yet: MC's fallback path, compiled on the render thread
+			for (RenderPipeline p : world) if (RenderSystem.getCompiledPipelineNullable(p, probe) instanceof FrontendRenderPipeline f) vanilla.put(p, f);
 			return vanilla;
 		}
 		var have = ((dev.emrion.shaders.mod.mixin.PipelineCacheAccessor) cache).emrion$cache();
@@ -739,21 +742,23 @@ public final class PackManager {
 			compiling = new IdentityHashMap<>();
 			compilingFor = cache;
 			var source = ((dev.emrion.shaders.mod.mixin.PipelineCacheAccessor) cache).emrion$shaderSource();
-			for (RenderPipeline p : world) if (!have.containsKey(p)) compiling.put(p, RenderSystem.getDevice().compilePipeline(p, source, PIPELINE_COMPILER));
+			var builder = ((dev.emrion.shaders.mod.mixin.PipelineCacheAccessor) cache).emrion$pipelineBuilder();
+			for (RenderPipeline p : world)
+				if (!have.containsKey(new PipelineCache.Key(p, probe))) compiling.put(p, builder.compilePipeline(p, probe, source, PIPELINE_COMPILER));
 		}
 		if (!compiling.values().stream().allMatch(java.util.concurrent.CompletableFuture::isDone)) return null;
 		compiling.forEach((p, f) -> {
 			try {
 				CompiledRenderPipeline c = f.join().finishCompile();
 				if (c == null) return;
-				if (have.containsKey(p)) c.close(); // MC's fallback PipelineCache.get compiled it meanwhile
-				else cache.insert(p, c);
+				if (have.containsKey(new PipelineCache.Key(p, probe))) c.close(); // MC's PipelineCache.get compiled it meanwhile
+				else cache.insert(new PipelineCache.Key(p, probe), c);
 			} catch (RuntimeException e) {
 				EmrionShadersClient.LOG.error("Vanilla pipeline {} did not compile", p.getLocation(), e);
 			}
 		});
 		compiling = null;
-		for (RenderPipeline p : world) if (have.get(p) instanceof FrontendRenderPipeline f) vanilla.put(p, f);
+		for (RenderPipeline p : world) if (have.get(new PipelineCache.Key(p, probe)) instanceof FrontendRenderPipeline f) vanilla.put(p, f);
 		return vanilla;
 	}
 
@@ -829,7 +834,7 @@ public final class PackManager {
 				long start = System.nanoTime();
 				try {
 					var pipelines = new PackPipelines(ctx, l.dir(), l.manifest(), l.manifest().dimensions().get(f), vanilla, () -> gen != generation, true);
-					Minecraft.getInstance().execute(pipelines::destroyLater);
+					releaseOnRenderThread(pipelines::destroyLater); // it only warmed the pipeline cache
 					EmrionShadersClient.LOG.info("Precompiled {}/{} in the background in {} ms", selected, f, (System.nanoTime() - start) / 1_000_000);
 				} catch (Throwable t) { // the real build reports errors when that dimension is entered
 					if (gen == generation) EmrionShadersClient.LOG.warn("Background precompile of {} failed: {}", f, t.toString());
@@ -957,8 +962,22 @@ public final class PackManager {
 		Prepared p = prepared;
 		prepared = null;
 		if (p != null) p.pipelines().destroyLater();
+		runReleases();
 		deactivateKeepingFormats(); // switching the vertex formats back would rebuild every chunk while MC shuts down
 		return done;
+	}
+
+	/** Releases of background-built pipelines that must run on the render thread; also drained at shutdown, when queued tasks no longer run. */
+	private static final java.util.concurrent.ConcurrentLinkedQueue<Runnable> RELEASES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+	/** Any thread: runs {@code release} on the render thread soon, or at shutdown at the latest. */
+	public static void releaseOnRenderThread(Runnable release) {
+		RELEASES.add(release);
+		Minecraft.getInstance().execute(PackManager::runReleases);
+	}
+
+	private static void runReleases() {
+		for (Runnable r; (r = RELEASES.poll()) != null; ) r.run();
 	}
 
 	private static void deactivate() {

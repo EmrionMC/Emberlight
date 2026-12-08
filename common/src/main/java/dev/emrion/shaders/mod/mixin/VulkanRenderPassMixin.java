@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.jspecify.annotations.Nullable;
 
-/** Why: MC only knows set 0 (push descriptors); when one of our geometry pipelines is bound we bind our set 1. */
+/** Why: MC only knows set 0; when one of our geometry pipelines is bound we bind our set 1. */
 @Mixin(VulkanRenderPass.class)
 public class VulkanRenderPassMixin {
 	@Shadow @Final private VkCommandBuffer commandBuffer;
@@ -23,6 +23,12 @@ public class VulkanRenderPassMixin {
 	@Inject(method = "pushConstants", at = @At("HEAD"), cancellable = true)
 	private void emrion$sodiumPush(java.nio.ByteBuffer value, CallbackInfo ci) {
 		if (GeometryPipelines.pushConstants(commandBuffer, pipeline, value)) ci.cancel();
+	}
+
+	/** Why: MC writes only the vanilla set-0 bindings; our pipelines also read extra samplers in the same set (since 26.4 an allocated set). */
+	@Inject(method = "pushDescriptors", at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK12;vkCmdBindDescriptorSets(Lorg/lwjgl/vulkan/VkCommandBuffer;IJILjava/nio/LongBuffer;Ljava/nio/IntBuffer;)V"))
+	private void emrion$extras(CallbackInfo ci, @com.llamalad7.mixinextras.sugar.Local(ordinal = 0) long descriptorSet) {
+		GeometryPipelines.writeExtras(commandBuffer.getDevice(), pipeline, descriptorSet);
 	}
 
 	@Inject(method = "setPipeline", at = @At("RETURN")) // RETURN: NeoForge adds an early return (stencil pipelines)

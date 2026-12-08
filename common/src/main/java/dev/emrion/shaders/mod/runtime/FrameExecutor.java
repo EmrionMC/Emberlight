@@ -174,7 +174,7 @@ public final class FrameExecutor {
 		long nearest = ((VulkanGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)).vkSampler();
 		long linear = ((VulkanGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)).vkSampler();
 		GeometryPipelines.EXTRA_VIEWS[0] = rt.whiteView();
-		GeometryPipelines.EXTRA_VIEWS[1] = ((VulkanGpuTextureView) gr.overlayTexture().getTextureView()).vkImageView();
+		GeometryPipelines.EXTRA_VIEWS[1] = ((VulkanGpuTextureView) ((dev.emrion.shaders.mod.mixin.OverlayTextureAccessor) gr.overlayTexture()).emrion$textureView()).vkImageView();
 		GeometryPipelines.EXTRA_VIEWS[2] = ((VulkanGpuTextureView) gr.lightmap()).vkImageView();
 		GeometryPipelines.EXTRA_SAMPLERS[0] = GeometryPipelines.EXTRA_SAMPLERS[1] = nearest;
 		GeometryPipelines.EXTRA_SAMPLERS[2] = linear;
@@ -291,16 +291,13 @@ public final class FrameExecutor {
 	public RenderPass beginPhase(Manifest.Command g, GbufferPipelines.Context ctx, UniformSystem.Phase phase, int stage) {
 		Profiler.mark("MC (between our passes)");
 		var flip = rt.flipState(g.flipState());
-		var d = RenderPassDescriptor.builder(() -> "emrion " + g.phase());
+		var d = RenderPassDescriptor.builder(() -> "emrion " + g.phase(), pp.gbuffers.layout(ctx));
 		boolean shadow = ctx == GbufferPipelines.Context.SHADOW;
-		for (String t : pp.gbuffers.targets(ctx)) d.withColorAttachment((shadow ? rt.image(t, "main") : rt.read(t, flip)).attachView);
-		d.withDepthAttachment(rt.image(shadow ? "shadowtex0" : "depthtex0", "main").attachView);
+		for (String t : pp.gbuffers.targets(ctx)) d.withAttachment((shadow ? rt.image(t, "main") : rt.read(t, flip)).attachView);
+		d.withAttachment(rt.image(shadow ? "shadowtex0" : "depthtex0", "main").attachView);
 		phaseOffset(phase, stage); // the UBO allocation can throw: before MC's pass is open (cached for setStage below)
 		RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(d.build());
 		try {
-			groupFlip = flip;
-			group = 0;
-			GeometryHooks.attachmentGroups = !shadow && pp.gbuffers.groups.size() > 1;
 			GeometryPipelines.set = rt.sets[g.flipState()];
 			this.context = ctx;
 			this.phase = phase;
@@ -312,35 +309,8 @@ public final class FrameExecutor {
 		} catch (RuntimeException e) { // the caller opens MC's own pass instead: ours must be closed and no phase left open
 			pass.close();
 			endPhase();
-			GeometryHooks.attachmentGroups = false;
 			throw e;
 		}
-	}
-
-	private Manifest.FlipState groupFlip;
-	private int group;
-
-	/**
-	 * Before {@code p} is set in the open gbuffers pass whose attachments come in groups: if {@code p} draws into another group,
-	 * ends the rendering on {@code cb} and resumes it with that group's attachments (same depth, contents loaded). Returns the
-	 * new attachment list for MC's pass, or null if nothing changed.
-	 */
-	public @Nullable List<RenderPassDescriptor.Attachment<java.util.Optional<Vector4fc>>> switchGroup(VkCommandBuffer cb,
-			com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline p) {
-		int g = pp.gbuffers.group(p);
-		if (g < 0 || g == group) return null;
-		group = g;
-		var d = RenderPassDescriptor.builder(() -> "emrion group");
-		for (String t : pp.gbuffers.groups.get(g)) d.withColorAttachment(rt.read(t, groupFlip).attachView);
-		var views = d.build().colorAttachments();
-		var depth = (VulkanGpuTextureView) rt.image("depthtex0", "main").attachView;
-		RawPass.end(cb);
-		// attachment writes of one rendering instance are not ordered against the next one's without a barrier
-		memory(cb, COLOR_OUT | DEPTH, COLOR_WRITE | DEPTH_WRITE, COLOR_OUT | DEPTH,
-				COLOR_READ | COLOR_WRITE | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | DEPTH_WRITE);
-		RawPass.resume(cb, depth.getWidth(0), depth.getHeight(0), depth.vkImageView(),
-				views.stream().mapToLong(a -> ((VulkanGpuTextureView) a.textureView()).vkImageView()).toArray());
-		return views;
 	}
 
 	/** The draw context of the open phase (which pipelines the swap returns); null outside a phase. */
@@ -365,7 +335,6 @@ public final class FrameExecutor {
 		if (context == null) return;
 		context = null;
 		GeometryPipelines.unbind();
-		GeometryHooks.attachmentGroups = false;
 		Profiler.mark(phaseLabel);
 	}
 
@@ -631,7 +600,7 @@ public final class FrameExecutor {
 		hazards.read(depth, FRAGMENT, SAMPLED_READ);
 		hazards.write(mcDepth, DEPTH, DEPTH_WRITE | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT); // loadOp LOAD
 		hazards.flush(cb);
-		RawPass.beginDepth(cb, main.width, main.height, mcDepth.attach);
+		RawPass.begin(cb, pp.depthExport, main.width, main.height, mcDepth.attach);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp.depthExport);
 			RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp.helperLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, rt.nearestSampler(), depth.sampled);
@@ -692,10 +661,11 @@ public final class FrameExecutor {
 	}
 
 	private long setOverride;
+	private static final java.nio.ByteBuffer PUSH_ZEROS = org.lwjgl.system.MemoryUtil.memCalloc(256);
 
 	/** {@code w × h}: the first output's size (viewport); {@code areaW × areaH}: the render area, inside every output. */
 	private void draw(VkCommandBuffer cb, Manifest.Program p, String program, int flip, int w, int h, int areaW, int areaH, long... views) {
-		RawPass.begin(cb, areaW, areaH, views);
+		RawPass.begin(cb, pp.pipelines.get(program), areaW, areaH, views);
 		float[] off = p.viewportOffset();
 		if (p.viewportScale() != 1f && p.viewportScale() > 0f || off != null || areaW != w || areaH != h) {
 			int[] v = viewport(w, h, areaW, areaH, p.viewportScale() > 0f ? p.viewportScale() : 1f, off);
@@ -709,6 +679,8 @@ public final class FrameExecutor {
 		}
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp.pipelines.get(program));
 		bindSet(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, flip);
+		// a program may read the per-draw uniforms (entityId, ...) of EmrionDraw: no draw here, so defined zeros
+		if (pp.pushSize > 0) vkCmdPushConstants(cb, pp.layout, VK_SHADER_STAGE_ALL, 0, PUSH_ZEROS.limit(pp.pushSize));
 		vkCmdDraw(cb, 6, 1, 0, 0); // a quad as in Iris: packs reshape it from its 0..1 UVs (Shrimple's bloom tiles)
 		RawPass.end(cb);
 	}
@@ -731,7 +703,7 @@ public final class FrameExecutor {
 		hazards.read(src, FRAGMENT, SAMPLED_READ);
 		hazards.write(dst, COLOR_OUT, LOADED_WRITE);
 		hazards.flush(cb);
-		RawPass.begin(cb, dst.width, dst.height, dst.attach);
+		RawPass.begin(cb, pipeline, dst.width, dst.height, dst.attach);
 		helper(cb, pipeline, src.sampled);
 		RawPass.end(cb);
 	}
@@ -777,7 +749,7 @@ public final class FrameExecutor {
 		for (int level = 1; level < img.mips; level++) {
 			if (level > 1) memory(cb, COLOR_OUT, COLOR_WRITE, FRAGMENT, SAMPLED_READ); // previous level written
 			int w = Math.max(1, img.width >> level), h = Math.max(1, img.height >> level);
-			RawPass.begin(cb, w, h, img.levelView(level));
+			RawPass.begin(cb, pipeline, w, h, img.levelView(level));
 			vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			RawPass.pushImages(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp.helperLayout, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, rt.nearestSampler(),
 					img.levelView(level - 1));

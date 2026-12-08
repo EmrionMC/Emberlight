@@ -15,7 +15,6 @@ import org.lwjgl.vulkan.VkPipelineDynamicStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineInputAssemblyStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineMultisampleStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineRasterizationStateCreateInfo;
-import org.lwjgl.vulkan.VkPipelineRenderingCreateInfoKHR;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
 import org.lwjgl.vulkan.VkPipelineTessellationStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineVertexInputDivisorStateCreateInfoEXT;
@@ -26,7 +25,8 @@ import org.lwjgl.vulkan.VkVertexInputBindingDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDivisorDescriptionEXT;
 
 /**
- * Raw graphics pipeline for dynamic rendering. Viewport and scissor are dynamic (as in MC). Without vertex input it is a
+ * Raw graphics pipeline for a render pass subpass: an MC pass's ({@link #renderPass}), else subpass 0 of the {@link RawPass} layout
+ * of its formats. Viewport and scissor are dynamic (as in MC). Without vertex input it is a
  * fullscreen-triangle pipeline: draw 3 vertices and derive the position from {@code gl_VertexIndex}.
  */
 public final class GraphicsPipelineBuilder {
@@ -50,6 +50,8 @@ public final class GraphicsPipelineBuilder {
 	private int polygonMode = VK_POLYGON_MODE_FILL;
 	private int patchControlPoints;
 	private long layout;
+	private long renderPass;
+	private int subpass;
 	private String label;
 
 	public GraphicsPipelineBuilder stage(int vkShaderStage, long module) {
@@ -60,6 +62,13 @@ public final class GraphicsPipelineBuilder {
 	/** Name for -Demrion.debug.pipelineStats. */
 	public GraphicsPipelineBuilder label(String label) {
 		this.label = label;
+		return this;
+	}
+
+	/** Builds for this render pass subpass (an MC pass) instead of the RawPass layout of its formats; colors() still gives the formats. */
+	public GraphicsPipelineBuilder renderPass(long renderPass, int subpass) {
+		this.renderPass = renderPass;
+		this.subpass = subpass;
 		return this;
 	}
 
@@ -178,10 +187,11 @@ public final class GraphicsPipelineBuilder {
 				}
 			}
 
-			var rendering = VkPipelineRenderingCreateInfoKHR.calloc(stack).sType$Default()
-					.pColorAttachmentFormats(stack.ints(colorFormats)).depthAttachmentFormat(depthFormat);
+			// no explicit pass: the layout of our formats, which RawPass.begin opens for this pipeline (compatible with any load/store ops)
+			var rawLayout = renderPass == 0 ? RawPass.layout(colorFormats, depthFormat) : null;
+			long pass = rawLayout != null ? ctx.device.renderpassCache().getRenderPass(rawLayout) : renderPass;
 			var info = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default()
-					.pNext(rendering)
+					.renderPass(pass).subpass(rawLayout != null ? 0 : subpass)
 					.flags(label != null ? dev.emrion.shaders.mod.debug.PipelineStats.flags() : 0)
 					.pStages(stageInfos)
 					.pVertexInputState(vertexInput)
@@ -206,6 +216,7 @@ public final class GraphicsPipelineBuilder {
 			LongBuffer p = stack.mallocLong(1);
 			VulkanContext.check(vkCreateGraphicsPipelines(ctx.vk, pipelineCache, info, null, p), "vkCreateGraphicsPipelines");
 			if (label != null) dev.emrion.shaders.mod.debug.PipelineStats.log(ctx.vk, p.get(0), label);
+			if (rawLayout != null) RawPass.register(p.get(0), rawLayout);
 			return p.get(0);
 		}
 	}
