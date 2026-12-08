@@ -4,7 +4,7 @@
 
 *Formerly "Emrion Shaders". Version 0.1.0-alpha.1, see [CHANGELOG.md](CHANGELOG.md).*
 
-Emberlight is a Fabric and NeoForge mod for Minecraft Java **26.3** that runs OptiFine/Iris shaderpacks on Minecraft's new **Vulkan**
+Emberlight is a Fabric and NeoForge mod for Minecraft Java **26.4** that runs OptiFine/Iris shaderpacks on Minecraft's new **Vulkan**
 renderer. Iris only works on OpenGL; Emberlight fills that gap.
 
 On top of the pack it can add:
@@ -23,10 +23,10 @@ that it renders through Minecraft's own Vulkan backend, with every pipeline buil
 
 | | |
 |---|---|
-| Minecraft | Java Edition 26.3 |
+| Minecraft | Java Edition 26.4 |
 | Loader | Fabric Loader 0.20.1 or newer, Fabric API |
 | Graphics API | Vulkan: *Options → Video Settings → Graphics API → Prefer Vulkan*, then restart. On OpenGL the mod stays inactive and tells you so |
-| Sodium | required, **exactly 0.9.4-beta.2** |
+| Sodium | required, **exactly 0.9.4** |
 | Ray tracing | a GPU with `VK_KHR_ray_query` (NVIDIA RTX, AMD RX 6000 or newer); only tested on an RTX 4070 Ti |
 | FSR upscaling / frame generation | any Vulkan GPU |
 | DLSS upscaling | an NVIDIA RTX GPU; NVIDIA's model files are downloaded once on request (see below) |
@@ -36,14 +36,14 @@ that it renders through Minecraft's own Vulkan backend, with every pipeline buil
 
 ## Installation
 
-1. Install Fabric Loader and Fabric API for Minecraft 26.3.
+1. Install Fabric Loader and Fabric API for Minecraft 26.4.
 2. Put `emberlight-fabric-0.1.0-alpha.3.jar` into `mods/`.
-3. Put Sodium `sodium-fabric-0.9.4-beta.2+mc26.3.jar` ([Modrinth](https://modrinth.com/mod/sodium)) into `mods/` too:
+3. Put Sodium `sodium-fabric-0.9.4+mc26.4.jar` ([Modrinth](https://modrinth.com/mod/sodium)) into `mods/` too:
    terrain is meshed and drawn by Sodium, as under Iris. Without it Fabric refuses to start and names the missing mod. If
-   Fabric says *"Incompatible mods found … Emberlight … Sodium"*, your Sodium is the wrong version: switch to 0.9.4-beta.2.
+   Fabric says *"Incompatible mods found … Emberlight … Sodium"*, your Sodium is the wrong version: switch to 0.9.4.
    Don't remove Emberlight; Fabric's suggestion is misleading here.
    On NeoForge instead: `emberlight-neoforge-0.1.0-alpha.3.jar` and Sodium's NeoForge build
-   (`sodium-neoforge-0.9.4-beta.2+mc26.3.jar`).
+   (`sodium-neoforge-0.9.4+mc26.4.jar`).
 4. Set the graphics API to Vulkan (see above) and restart.
 5. Put shaderpacks (zip or folder) into `shaderpacks/`, as for Iris. Iris settings files (`<pack>.txt`) next to them are
    used as they are and stay compatible with Iris.
@@ -81,7 +81,7 @@ All keys are in the **Emberlight** category of *Options → Controls* and can be
 
 | Key | Action |
 |---|---|
-| O | Shader pack screen. Vanilla 26.3 also binds O to *Friends*; both fire, rebind one if it bothers you |
+| O | Shader pack screen. Vanilla 26.4 also binds O to *Friends*; both fire, rebind one if it bothers you |
 | R | Reload the active pack from disk |
 | K | Shaders on/off (vanilla rendering while off; switching back is instant) |
 | F7 | Profiler overlay (GPU and CPU time per pass) |

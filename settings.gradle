@@ -7,5 +7,4 @@ pluginManagement {
 	}
 }
 rootProject.name = 'emrionshaders'
-// snapshot/26.4: no NeoForge build for 26.4 yet (only the open NeoForge port PR), so the module is left out
-include 'converter', 'common', 'mod'
+include 'converter', 'common', 'mod', 'neoforge'

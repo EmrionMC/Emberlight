@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- Minecraft **26.4** (Fabric and NeoForge 26.4 beta) with Sodium **0.9.4** exactly (required).
+- Emberlight's own render passes follow Minecraft 26.4's render pass model.
+- Armour trims now glow with Complementary's Glowing Armor Trim setting, as under Iris.
+- On the first world or server join of a session, Emberlight checks Modrinth for a newer version for your loader and Minecraft
+  version and links it in chat with the changelog. Release builds only hear about releases. Turn it off with
+  `updates.check=false` in `config/emberlight.properties`.
+
 ## 0.1.0-alpha.3
 
 - Sodium **0.9.4-beta.2** exactly (required, was 0.9.3). It fixes missing terrain with spherical render distance when

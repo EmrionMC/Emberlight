@@ -21,6 +21,12 @@ neoForge {
 	mods { emberlight { sourceSet sourceSets.main } }
 }
 
+// MC 26.4 runs on Mojang's own LWJGL build (3.4.3-mojang, strict constraints here), shaderc and spvc included: the
+// converter uses those instead of Maven Central's 3.4.3
+configurations.configureEach {
+	resolutionStrategy.eachDependency { d -> if (d.requested.group == 'org.lwjgl' && d.requested.version == lwjgl_version) d.useVersion("${lwjgl_version}-mojang") }
+}
+
 dependencies {
 	// Sodium's classes are the same in its Fabric and NeoForge builds; the NeoForge jar nests them (jar-in-jar)
 	compileOnly "maven.modrinth:sodium:${sodium_version}"

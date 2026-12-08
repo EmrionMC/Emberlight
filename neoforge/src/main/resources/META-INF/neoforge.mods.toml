@@ -33,18 +33,18 @@ config = "emrionshaders.sodium.mixins.json"
 [[dependencies.emberlight]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3.0.0,)"
+versionRange = "[26.4.0.0-beta,)"
 side = "CLIENT"
 
 [[dependencies.emberlight]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.3,26.4)"
+versionRange = "[26.4,26.5)"
 side = "CLIENT"
 
 # pinned to the Sodium build our compat mixins target (fabric.mod.json: depends >= and breaks >)
 [[dependencies.emberlight]]
 modId = "sodium"
 type = "required"
-versionRange = "[0.9.4-beta.2,0.9.4-beta.3)"
+versionRange = "[0.9.4,0.9.5)"
 side = "CLIENT"

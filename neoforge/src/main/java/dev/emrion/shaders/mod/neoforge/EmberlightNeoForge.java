@@ -13,7 +13,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterDebugEntriesEvent;
+import net.neoforged.neoforge.client.event.AppendDebugScreenProfilesEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStartedEvent;
@@ -32,10 +33,11 @@ public final class EmberlightNeoForge {
 		modBus.addListener(RegisterKeyMappingsEvent.class, e -> keys.forEach(e::register));
 		modBus.addListener(RegisterGuiLayersEvent.class,
 				e -> e.registerAboveAll(Identifier.fromNamespaceAndPath(EmrionShadersClient.MOD_ID, "loading"), LoadingHud::extractRenderState));
-		modBus.addListener(RegisterDebugEntriesEvent.class, e -> {
-			e.register(F3Info.ID, new F3Info());
-			e.includeInProfile(F3Info.ID, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY);
-		});
+		// 26.4: debug screen entries are a client registry; the default profile is extended by its own event
+		modBus.addListener(RegisterEvent.class, e -> e.register(net.minecraft.client.core.registries.ClientRegistries.DEBUG_SCREEN_ENTRY,
+				F3Info.ID.identifier(), F3Info::new));
+		modBus.addListener(AppendDebugScreenProfilesEvent.class,
+				e -> e.includeInProfile(F3Info.ID, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY));
 		NeoForge.EVENT_BUS.addListener(RegisterClientCommandsEvent.class, e -> e.getDispatcher().register(EmrionShadersClient.command()));
 		NeoForge.EVENT_BUS.addListener(ClientStartedEvent.class, e -> {
 			if (EmrionShadersClient.clientStarted(e.getClient())) NeoForge.EVENT_BUS.addListener(ClientStoppingEvent.class, x -> EmrionShadersClient.clientStopping());

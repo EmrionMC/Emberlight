@@ -7,5 +7,11 @@
   "key.category.emberlight.main": "Emberlight",
   "key.emberlight.rt": "Toggle ray tracing (Emberlight RT)",
   "key.emberlight.snapshot": "Debug Snapshot (position, settings, screenshot)",
-  "key.emberlight.photo": "Photo Mode (noise-free screenshot)"
+  "key.emberlight.photo": "Photo Mode (noise-free screenshot)",
+  "emberlight.update.prefix": "A new version of Emberlight is available (%s). ",
+  "emberlight.update.link": "Download on Modrinth",
+  "emberlight.update.suffix": ".",
+  "emberlight.update.changes": "Changes:",
+  "emberlight.update.noChangelogAvailable": "No changelog available.",
+  "emberlight.update.noChangelogProvided": "(No changelog provided.)"
 }
